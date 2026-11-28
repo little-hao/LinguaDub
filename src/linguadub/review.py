@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import csv
 import json
+import re
 from pathlib import Path
 
 from linguadub.domain.job import Job, JobStatus
@@ -9,7 +10,18 @@ from linguadub.domain.segment import Segment
 from linguadub.files import write_jsonl
 from linguadub.repository import JobRepository
 
-FIELDS = ("id", "start_ms", "end_ms", "source_text", "zh_text")
+FIELDS = ("id", "start_ms", "end_ms", "speaker", "source_text", "zh_text")
+SPEAKER_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+
+
+def _validated_speaker(value: str | None, segment_id: str) -> str:
+    speaker = (value or "").strip()
+    if not SPEAKER_PATTERN.fullmatch(speaker):
+        raise RuntimeError(
+            f"invalid speaker for {segment_id}; use 1-64 letters, numbers, dots, "
+            "underscores, or hyphens"
+        )
+    return speaker
 
 
 def load_segments(path: Path) -> list[Segment]:
@@ -41,6 +53,7 @@ def export_review(job: Job, _repository: JobRepository, stage: str, output: Path
                     "id": segment.id,
                     "start_ms": segment.start_ms,
                     "end_ms": segment.end_ms,
+                    "speaker": segment.speaker,
                     "source_text": segment.source_text_approved or segment.source_text_raw,
                     "zh_text": segment.zh_text_approved or segment.zh_text_draft or "",
                 }
@@ -58,13 +71,25 @@ def import_review(job: Job, repository: JobRepository, stage: str, review_file: 
     segments = load_segments(source)
     by_id = {segment.id: segment for segment in segments}
     with review_file.open(encoding="utf-8-sig", newline="") as handle:
-        rows = list(csv.DictReader(handle, delimiter="\t"))
-    if {row.get("id") for row in rows} != set(by_id):
+        reader = csv.DictReader(handle, delimiter="\t")
+        fieldnames = set(reader.fieldnames or ())
+        rows = list(reader)
+    row_ids = [row.get("id") for row in rows]
+    if len(row_ids) != len(set(row_ids)):
+        raise RuntimeError("review IDs must be unique")
+    if set(row_ids) != set(by_id):
         raise RuntimeError("review IDs must exactly match transcript segment IDs")
     for row in rows:
         segment = by_id[row["id"]]
         if int(row["start_ms"]) != segment.start_ms or int(row["end_ms"]) != segment.end_ms:
             raise RuntimeError(f"review timestamps changed for {segment.id}")
+        if "speaker" in fieldnames:
+            reviewed_speaker = _validated_speaker(row.get("speaker"), segment.id)
+            if stage == "translation" and reviewed_speaker != segment.speaker:
+                raise RuntimeError(
+                    f"speaker changed during translation review for {segment.id}"
+                )
+            segment.speaker = reviewed_speaker
         if stage == "transcript":
             approved = (row.get("source_text") or "").strip()
             if not approved:

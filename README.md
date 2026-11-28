@@ -4,7 +4,7 @@ LinguaDub 是面向 Apple Silicon 的本地视频转写、翻译和中文配音�
 
 ## v0.1 Demo 状态
 
-初版 Demo 已完成。英语和日语均已在 MacBook Air M1 8GB 上跑通转写、人工审校翻译、跨语言中文音色合成、CER 门控、时间轴对齐、字幕封装和 QC，最终任务状态为 `qc_passed`。当前 67 项自动化测试与包构建通过。
+初版 Demo 已完成。英语和日语均已在 MacBook Air M1 8GB 上跑通转写、人工审校翻译、跨语言中文音色合成、CER 门控、时间轴对齐、字幕封装和 QC，最终任务状态为 `qc_passed`。当前 75 项自动化测试与包构建通过。
 
 源码仓库只保存代码、测试和脱敏后的实测报告。视频、音频、模型、任务目录、评分私钥、数据库以及包含本机绝对路径的请求和日志均由 `.gitignore` 排除。换机开发步骤见 [`docs/DEVELOPMENT_HANDOFF.md`](docs/DEVELOPMENT_HANDOFF.md)。
 
@@ -17,6 +17,7 @@ LinguaDub 是面向 Apple Silicon 的本地视频转写、翻译和中文配音�
 - `extract` 48kHz 源音频与 16kHz ASR 音频提取
 - `transcribe` whisper.cpp 英/日语转写、SRT/JSON 与规范化 JSONL
 - `export-review` / `import-review` 转写与翻译人工审校
+- 转写 TSV 中的多说话人标注，以及翻译阶段说话人锁定校验
 - `select-voice` 带授权记录的 3–8 秒音色参考
 - `synthesize` 逐句中文 TTS，支持系统回退和 Qwen 适配器
 - `align` 安全语速倍率门控、逐句时间轴拼接和两遍响度归一
@@ -62,6 +63,8 @@ uv run linguadub status <job-id>
 uv run linguadub voice-eval-create spec.json evaluation-dir
 uv run linguadub voice-eval-score evaluation-dir --scorecard evaluator-1.tsv
 ```
+
+导出的审校 TSV 包含 `speaker` 列。应在转写审校阶段将各句标记为 `spk-01`、`spk-02` 等，再为每个标识调用一次 `select-voice --speaker <speaker>`。翻译审校不允许改变已批准的说话人，避免翻译文本意外切换音色路由。旧版不含 `speaker` 列的 TSV 仍可导入，并保留原有说话人。
 
 外部工具可通过环境变量指定：
 
