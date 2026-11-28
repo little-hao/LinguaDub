@@ -204,7 +204,7 @@ def synthesize(
             assert reference is not None
             clone_mode = "speaker_embedding" if job.source_language == "ja" else "icl"
             for batch_index, batch in enumerate(_chunks(segments), start=1):
-                best: dict[str, tuple[float, Path]] = {}
+                best: dict[str, tuple[float, Path, int]] = {}
                 accepted: dict[str, Path] = {}
                 failures: dict[str, Exception] = {}
                 try:
@@ -230,7 +230,7 @@ def synthesize(
                         cer = _quality_gate(
                             segment, audio, repository, job, settings, 1, cancel_path
                         )
-                        best[segment.id] = (cer, audio)
+                        best[segment.id] = (cer, audio, 1)
                         if cer <= 0.15:
                             accepted[segment.id] = audio
                         elif cer <= 0.30:
@@ -258,7 +258,7 @@ def synthesize(
                                 segment, audio, repository, job, settings, 2, cancel_path
                             )
                             if cer < best[segment.id][0]:
-                                best[segment.id] = (cer, audio)
+                                best[segment.id] = (cer, audio, 2)
                             if best[segment.id][0] <= 0.30:
                                 accepted[segment.id] = best[segment.id][1]
                 except ProcessCancelled:
@@ -271,10 +271,11 @@ def synthesize(
                     output = output_dir / f"{segment.id}.wav"
                     log = repository.job_dir(job.id) / "logs" / f"tts_{segment.id}.log"
                     if segment.id in accepted:
-                        selected_cer, selected_audio = best[segment.id]
+                        selected_cer, selected_audio, selected_attempt = best[segment.id]
                         if selected_audio != output:
                             selected_audio.replace(output)
                         segment.cer = selected_cer
+                        segment.tts_attempt = selected_attempt
                         segment.status = "voiced_qwen_qc_passed"
                     else:
                         qwen_attempts = segment.tts_attempt

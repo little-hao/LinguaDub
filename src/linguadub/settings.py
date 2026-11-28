@@ -31,11 +31,12 @@ def _tool(env_name: str, executable: str) -> str | None:
 def _mlx_python(mlx_tts: str | None) -> str | None:
     configured = os.environ.get("LINGUADUB_MLX_PYTHON")
     if configured:
-        return str(Path(configured).expanduser().resolve())
+        # Python 虚拟环境通常用符号链接指向基础解释器；保留该路径才能加载虚拟环境包。
+        return str(Path(configured).expanduser().absolute())
     if mlx_tts:
-        sibling = Path(mlx_tts).resolve().with_name("python")
+        sibling = Path(mlx_tts).expanduser().absolute().with_name("python")
         if sibling.exists():
-            return str(sibling)
+            return str(sibling.absolute())
     return None
 
 

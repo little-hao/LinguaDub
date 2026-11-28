@@ -4,7 +4,7 @@ LinguaDub 是面向 Apple Silicon 的本地视频转写、翻译和中文配音�
 
 ## v0.1 Demo 状态
 
-初版 Demo 已完成。英语和日语均已在 MacBook Air M1 8GB 上跑通转写、人工审校翻译、跨语言中文音色合成、CER 门控、时间轴对齐、字幕封装和 QC，最终任务状态为 `qc_passed`。当前 61 项自动化测试与包构建通过。
+初版 Demo 已完成。英语和日语均已在 MacBook Air M1 8GB 上跑通转写、人工审校翻译、跨语言中文音色合成、CER 门控、时间轴对齐、字幕封装和 QC，最终任务状态为 `qc_passed`。当前 64 项自动化测试与包构建通过。
 
 源码仓库只保存代码、测试和脱敏后的实测报告。视频、音频、模型、任务目录、评分私钥、数据库以及包含本机绝对路径的请求和日志均由 `.gitignore` 排除。换机开发步骤见 [`docs/DEVELOPMENT_HANDOFF.md`](docs/DEVELOPMENT_HANDOFF.md)。
 
@@ -98,6 +98,8 @@ VCTK 授权样本三句生成耗时 16.13 秒，输出共 11.76 秒，MLX 峰值
 43.805 秒日语合成测试视频也已完成端到端回归：最终时长误差 5ms，响度 -16.0 LUFS，真峰值 -1.4 dBFS。官方 JVS 授权参考音的初始 ICL 路径三句 CER 为 0.7778、2.8000、0.9333；修正目标语言后仍失败。改用明确 `chinese` + speaker embedding 后，CER 为 0.0000、0.1333、0.0000，3/3 通过。
 
 修复路径三句生成耗时 12.41 秒，输出共 9.28 秒，MLX 峰值约 4.00GiB，仍须 TTS 独占、串行、短进程。这解决了本组可懂度失败，但音色相似度/自然度还需盲评。
+
+日语中间 CER 重试已用 JVS 授权参考音真实触发：3 句平均 CER 从 0.1953 降至 0.1137，9 句中 8 句最终使用 Qwen，1 句回退系统音色。详见 [`benchmarks/JAPANESE_CER_RETRY.md`](benchmarks/JAPANESE_CER_RETRY.md)。
 
 三句 Qwen 批处理只加载一次模型，实测 22.86 秒，MLX 峰值约 5.21GiB。底部字幕检测在无字幕源视频上判定为 false，在已有硬字幕成品上判定为 true，并将 `MarginV` 从 24 自动提高到 108。
 

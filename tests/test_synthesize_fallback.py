@@ -255,3 +255,114 @@ def test_japanese_clone_uses_speaker_embedding_and_cer_gate(
     assert clone_modes == ["speaker_embedding", "speaker_embedding"]
     assert generations == [{}, CONSERVATIVE_GENERATION]
 
+
+def test_japanese_cer_boundaries_retry_select_and_fallback(
+    tmp_path: Path, monkeypatch
+) -> None:
+    settings = Settings(
+        project_root=tmp_path,
+        jobs_root=tmp_path / "jobs",
+        database_path=tmp_path / "db",
+    )
+    repository = JobRepository(settings)
+    repository.create_layout("job-ja-boundaries")
+    job = Job(
+        id="job-ja-boundaries",
+        title="Japanese CER boundaries",
+        source_language="ja",
+        source=SourceFile(path="/tmp/a.mp4", sha256="a" * 64, size_bytes=1),
+    )
+    translation = repository.job_dir(job.id) / "translation" / "translation.approved.jsonl"
+    segments = [
+        Segment(
+            id=f"seg-{index:04d}",
+            start_ms=(index - 1) * 3000,
+            end_ms=index * 3000,
+            source_lang="ja",
+            source_text_raw="テスト",
+            source_text_approved="テスト",
+            zh_text_approved=f"中文测试{index}",
+        )
+        for index in range(1, 4)
+    ]
+    write_jsonl(translation, segments)
+    voice_audio = repository.job_dir(job.id) / "voice" / "spk-01.wav"
+    voice_audio.write_bytes(b"voice")
+    voice_manifest = repository.job_dir(job.id) / "voice" / "spk-01.json"
+    atomic_write_json(
+        voice_manifest,
+        VoiceReference(
+            speaker="spk-01",
+            audio_path=str(voice_audio),
+            ref_text="テスト音声です",
+            source_start_ms=0,
+            source_end_ms=3000,
+            authorization="synthetic",
+        ),
+    )
+    job.artifacts["translation_approved"] = str(translation)
+    job.artifacts["voice_reference_spk-01"] = str(voice_manifest)
+    repository.save(job)
+
+    calls: list[tuple[int, list[str], dict[str, float | int] | None]] = []
+
+    def fake_qwen(
+        segments,
+        output_dir,
+        settings,
+        log_path,
+        reference,
+        attempt,
+        cancel_path=None,
+        clone_mode="icl",
+        generation=None,
+    ):
+        calls.append((attempt, [segment.id for segment in segments], generation))
+        outputs = {}
+        for segment in segments:
+            output = output_dir / f"{segment.id}_attempt{attempt}.wav"
+            output.write_bytes(f"attempt-{attempt}".encode())
+            segment.tts_attempt = attempt
+            segment.tts_backend = "qwen3_base_8bit"
+            outputs[segment.id] = output
+        return outputs, 123456
+
+    quality_results = iter((0.15, 0.30, 0.3001, 0.30))
+
+    def fake_system(segment, output, settings, log_path, voice, rate, cancel_path=None):
+        output.write_bytes(b"system")
+        segment.tts_backend = "macos_say:Tingting:160wpm"
+        segment.tts_attempt = 1
+
+    monkeypatch.setattr("linguadub.synthesize.ensure_memory_headroom", lambda: 50)
+    monkeypatch.setattr("linguadub.synthesize._qwen_batch_tts", fake_qwen)
+    monkeypatch.setattr(
+        "linguadub.synthesize._quality_gate",
+        lambda *args: next(quality_results),
+    )
+    monkeypatch.setattr("linguadub.synthesize._system_tts", fake_system)
+
+    result = synthesize(
+        job,
+        repository,
+        Orchestrator(repository),
+        settings,
+        backend="qwen",
+    )
+    voiced = load_segments(Path(result.artifacts["voiced_segments"]))
+
+    assert calls == [
+        (1, ["seg-0001", "seg-0002", "seg-0003"], {}),
+        (2, ["seg-0002"], CONSERVATIVE_GENERATION),
+    ]
+    assert voiced[0].status == "voiced_qwen_qc_passed"
+    assert voiced[0].cer == 0.15
+    assert voiced[0].tts_attempt == 1
+    assert voiced[1].status == "voiced_qwen_qc_passed"
+    assert voiced[1].cer == 0.30
+    assert voiced[1].tts_attempt == 1
+    assert (repository.job_dir(job.id) / "voice/segments/seg-0002.wav").read_bytes() == b"attempt-1"
+    assert voiced[2].status == "fallback_system"
+    assert voiced[2].tts_fallback_reason == "qwen_cer:0.3001"
+    assert voiced[2].tts_attempt == 2
+
