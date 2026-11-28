@@ -248,9 +248,12 @@ def synthesize(
     backend: Annotated[str, typer.Option(help="system 或 qwen")] = "system",
     voice: Annotated[str, typer.Option(help="macOS 中文音色名称")] = "Tingting",
     rate: Annotated[int, typer.Option(min=80, max=300, help="系统音色每分钟词数")] = 160,
-    speaker: Annotated[str, typer.Option()] = "spk-01",
+    speaker: Annotated[
+        str | None,
+        typer.Option(help="可选；强制所有句子使用指定说话人参考音"),
+    ] = None,
 ) -> None:
-    """逐句生成中文配音；Qwen 模式要求授权参考音。"""
+    """逐句生成中文配音；Qwen 默认按句段说话人路由授权参考音。"""
     settings, repository, orchestrator = _context()
     job = _cancellable(
         lambda: synthesize_job(

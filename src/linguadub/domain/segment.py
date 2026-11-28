@@ -15,6 +15,7 @@ class Segment(BaseModel):
     zh_text_approved: str | None = None
     tts_backend: str | None = None
     tts_attempt: int = 0
+    tts_qwen_attempts: int = 0
     tts_fallback_reason: str | None = None
     generated_ms: int | None = None
     tempo: float | None = None

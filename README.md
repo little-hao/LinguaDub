@@ -4,7 +4,7 @@ LinguaDub 是面向 Apple Silicon 的本地视频转写、翻译和中文配音�
 
 ## v0.1 Demo 状态
 
-初版 Demo 已完成。英语和日语均已在 MacBook Air M1 8GB 上跑通转写、人工审校翻译、跨语言中文音色合成、CER 门控、时间轴对齐、字幕封装和 QC，最终任务状态为 `qc_passed`。当前 64 项自动化测试与包构建通过。
+初版 Demo 已完成。英语和日语均已在 MacBook Air M1 8GB 上跑通转写、人工审校翻译、跨语言中文音色合成、CER 门控、时间轴对齐、字幕封装和 QC，最终任务状态为 `qc_passed`。当前 67 项自动化测试与包构建通过。
 
 源码仓库只保存代码、测试和脱敏后的实测报告。视频、音频、模型、任务目录、评分私钥、数据库以及包含本机绝对路径的请求和日志均由 `.gitignore` 排除。换机开发步骤见 [`docs/DEVELOPMENT_HANDOFF.md`](docs/DEVELOPMENT_HANDOFF.md)。
 
@@ -32,6 +32,7 @@ LinguaDub 是面向 Apple Silicon 的本地视频转写、翻译和中文配音�
 - 盲评音频两遍 loudnorm，可按材料配置目标 LUFS，并对公开包扫描后端名和本机路径泄漏
 - Qwen 最多三句一次加载的短进程批处理 worker
 - Qwen 显式目标语言、固定种子和按源语言分流的 ICL / speaker-embedding 克隆
+- Qwen 按句段说话人路由授权参考音，每个说话人独立分批、重试和回退
 - 源字幕轨与底部硬字幕启发式检测，自动调整中文字幕边距
 - 阶段资源快照：内存空闲率、swap、磁盘、RSS/MLX 峰值
 - 长音频 5 分钟目标分块、句间静音边界、5 秒重叠上下文和跨块文本去重
@@ -100,6 +101,8 @@ VCTK 授权样本三句生成耗时 16.13 秒，输出共 11.76 秒，MLX 峰值
 修复路径三句生成耗时 12.41 秒，输出共 9.28 秒，MLX 峰值约 4.00GiB，仍须 TTS 独占、串行、短进程。这解决了本组可懂度失败，但音色相似度/自然度还需盲评。
 
 日语中间 CER 重试已用 JVS 授权参考音真实触发：3 句平均 CER 从 0.1953 降至 0.1137，9 句中 8 句最终使用 Qwen，1 句回退系统音色。详见 [`benchmarks/JAPANESE_CER_RETRY.md`](benchmarks/JAPANESE_CER_RETRY.md)。
+
+双说话人路由已用两种本地合成授权音色完成实测：6 句全部通过，包含 1 句中间 CER 重试，MLX 峰值约 4.43GiB。详见 [`benchmarks/MULTI_SPEAKER_ROUTING.md`](benchmarks/MULTI_SPEAKER_ROUTING.md)。
 
 三句 Qwen 批处理只加载一次模型，实测 22.86 秒，MLX 峰值约 5.21GiB。底部字幕检测在无字幕源视频上判定为 false，在已有硬字幕成品上判定为 true，并将 `MarginV` 从 24 自动提高到 108。
 

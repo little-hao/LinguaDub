@@ -129,6 +129,7 @@ def _qwen_batch_tts(
     for segment in segments:
         segment.tts_backend = "qwen3_base_8bit"
         segment.tts_attempt = attempt
+        segment.tts_qwen_attempts = attempt
     return outputs, response.get("mlx_peak_memory_bytes")
 
 
@@ -139,6 +140,21 @@ def _batch_seed(segments: list[Segment], attempt: int) -> int:
 
 def _chunks(segments: list[Segment], size: int = 3) -> list[list[Segment]]:
     return [segments[index : index + size] for index in range(0, len(segments), size)]
+
+
+def _speaker_batches(
+    segments: list[Segment], speaker_override: str | None = None
+) -> list[tuple[str, list[Segment]]]:
+    """按说话人保留首次出现顺序分组，再分成最多三句的短批次。"""
+    groups: dict[str, list[Segment]] = {}
+    for segment in segments:
+        routed_speaker = speaker_override or segment.speaker
+        groups.setdefault(routed_speaker, []).append(segment)
+    return [
+        (routed_speaker, batch)
+        for routed_speaker, speaker_segments in groups.items()
+        for batch in _chunks(speaker_segments)
+    ]
 
 
 def _quality_gate(
@@ -172,7 +188,7 @@ def synthesize(
     backend: str = "system",
     voice: str = "Tingting",
     rate: int = 160,
-    speaker: str = "spk-01",
+    speaker: str | None = None,
 ) -> Job:
     approved = Path(job.artifacts.get("translation_approved", ""))
     if not approved.is_file():
@@ -180,13 +196,7 @@ def synthesize(
     segments = load_segments(approved)
     output_dir = repository.job_dir(job.id) / "voice" / "segments"
     output_dir.mkdir(parents=True, exist_ok=True)
-    reference = None
-    if backend == "qwen":
-        manifest = Path(job.artifacts.get(f"voice_reference_{speaker}", ""))
-        if not manifest.is_file():
-            raise RuntimeError("authorized voice reference missing")
-        reference = _load_voice(manifest)
-    elif backend != "system":
+    if backend not in {"system", "qwen"}:
         raise ValueError("backend must be system or qwen")
 
     with orchestrator.stage(job, "synthesize", JobStatus.VOICED) as record:
@@ -201,9 +211,32 @@ def synthesize(
                 segment.status = "voiced"
                 outputs.append(str(output))
         else:
-            assert reference is not None
             clone_mode = "speaker_embedding" if job.source_language == "ja" else "icl"
-            for batch_index, batch in enumerate(_chunks(segments), start=1):
+            for batch_index, (routed_speaker, batch) in enumerate(
+                _speaker_batches(segments, speaker), start=1
+            ):
+                manifest = Path(
+                    job.artifacts.get(f"voice_reference_{routed_speaker}", "")
+                )
+                if not manifest.is_file():
+                    for segment in batch:
+                        output = output_dir / f"{segment.id}.wav"
+                        log = repository.job_dir(job.id) / "logs" / f"tts_{segment.id}.log"
+                        _system_tts(
+                            segment, output, settings, log, voice, rate, cancel_path
+                        )
+                        segment.tts_fallback_reason = (
+                            f"missing_voice_reference:{routed_speaker}"
+                        )
+                        segment.status = "fallback_system_missing_voice_reference"
+                        outputs.append(str(output))
+                    continue
+                reference = _load_voice(manifest)
+                if reference.speaker != routed_speaker:
+                    raise RuntimeError(
+                        f"voice reference speaker mismatch: expected {routed_speaker}, "
+                        f"got {reference.speaker}"
+                    )
                 best: dict[str, tuple[float, Path, int]] = {}
                 accepted: dict[str, Path] = {}
                 failures: dict[str, Exception] = {}

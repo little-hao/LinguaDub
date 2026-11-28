@@ -21,9 +21,11 @@ def build_report(job: Job, repository: JobRepository) -> dict[str, object]:
     segment_summary: dict[str, object] = {
         "count": 0,
         "fallback_count": 0,
+        "retry_count": 0,
         "alignment_warning_count": 0,
         "tempo_min": None,
         "tempo_max": None,
+        "speakers": {},
     }
     segment_path = Path()
     for artifact in (
@@ -40,12 +42,32 @@ def build_report(job: Job, repository: JobRepository) -> dict[str, object]:
     if segment_path.is_file():
         segments = load_segments(segment_path)
         tempos = [segment.tempo for segment in segments if segment.tempo is not None]
+        speakers: dict[str, dict[str, int]] = {}
+        for segment in segments:
+            summary = speakers.setdefault(
+                segment.speaker,
+                {
+                    "count": 0,
+                    "qwen_passed_count": 0,
+                    "retry_count": 0,
+                    "fallback_count": 0,
+                },
+            )
+            summary["count"] += 1
+            if segment.status == "voiced_qwen_qc_passed":
+                summary["qwen_passed_count"] += 1
+            if segment.tts_qwen_attempts > 1:
+                summary["retry_count"] += 1
+            if segment.tts_fallback_reason is not None:
+                summary["fallback_count"] += 1
         segment_summary = {
             "count": len(segments),
             "fallback_count": sum(segment.tts_fallback_reason is not None for segment in segments),
+            "retry_count": sum(segment.tts_qwen_attempts > 1 for segment in segments),
             "alignment_warning_count": sum(segment.status == "alignment_warning" for segment in segments),
             "tempo_min": min(tempos) if tempos else None,
             "tempo_max": max(tempos) if tempos else None,
+            "speakers": speakers,
         }
     qc: dict[str, object] | None = None
     qc_path = Path(job.artifacts.get("qc_report", ""))
@@ -84,14 +106,25 @@ def write_report(job: Job, repository: JobRepository) -> tuple[Path, Path]:
         f"- 源语言：`{job.source_language}`",
         f"- 分段数：{segments.get('count', 0)}",
         f"- 系统音色回退：{segments.get('fallback_count', 0)}",
+        f"- Qwen 重试：{segments.get('retry_count', 0)}",
         f"- 对齐警告：{segments.get('alignment_warning_count', 0)}",
         f"- 时长误差：{f'{duration_delta}ms' if duration_delta is not None else '未检查'}",
         f"- 综合响度：{qc.get('integrated_lufs', '未检查')} LUFS",
         f"- 真峰值：{qc.get('true_peak_dbfs', '未检查')} dBFS",
         "",
-        "## 阶段",
-        "",
     ]
+    speaker_summaries = segments.get("speakers") or {}
+    if speaker_summaries:
+        lines.extend(["## 说话人", ""])
+        for speaker, summary in speaker_summaries.items():
+            lines.append(
+                f"- `{speaker}`：{summary['count']} 句，"
+                f"Qwen 通过 {summary['qwen_passed_count']}，"
+                f"重试 {summary['retry_count']}，"
+                f"回退 {summary['fallback_count']}"
+            )
+        lines.append("")
+    lines.extend(["## 阶段", ""])
     for name, stage in report["stages"].items():
         lines.append(
             f"- `{name}`：{stage['status']}，耗时 {stage['elapsed_seconds'] or 0:.3f}s"
