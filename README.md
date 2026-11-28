@@ -1,0 +1,109 @@
+# LinguaDub
+
+LinguaDub 是面向 Apple Silicon 的本地视频转写、翻译和中文配音流水线。v0.1 采用模块化单体架构，各模型阶段以独立进程运行，避免在 8GB 统一内存机器上并存。
+
+## v0.1 Demo 状态
+
+初版 Demo 已完成。英语和日语均已在 MacBook Air M1 8GB 上跑通转写、人工审校翻译、跨语言中文音色合成、CER 门控、时间轴对齐、字幕封装和 QC，最终任务状态为 `qc_passed`。当前 61 项自动化测试与包构建通过。
+
+源码仓库只保存代码、测试和脱敏后的实测报告。视频、音频、模型、任务目录、评分私钥、数据库以及包含本机绝对路径的请求和日志均由 `.gitignore` 排除。换机开发步骤见 [`docs/DEVELOPMENT_HANDOFF.md`](docs/DEVELOPMENT_HANDOFF.md)。
+
+## 当前进度
+
+- 项目骨架、任务状态机和 SQLite 索引
+- `doctor` 本机环境诊断
+- `init` 视频任务初始化
+- `probe` 媒体轨道探测
+- `extract` 48kHz 源音频与 16kHz ASR 音频提取
+- `transcribe` whisper.cpp 英/日语转写、SRT/JSON 与规范化 JSONL
+- `export-review` / `import-review` 转写与翻译人工审校
+- `select-voice` 带授权记录的 3–8 秒音色参考
+- `synthesize` 逐句中文 TTS，支持系统回退和 Qwen 适配器
+- `align` 安全语速倍率门控、逐句时间轴拼接和两遍响度归一
+- `render` 独立 SRT、软字幕 MP4 和硬字幕 MP4
+- `qc` 时长、响度、真峰值及五时间点抽帧检查
+- Qwen 中文回转写 CER 门控及系统音色自动回退
+- `resume`、`run --until`、`rerun --stage`、`clean --generated-only`
+- JSON/Markdown 统一任务报告
+- `status` 运行中阶段、分块进度、目录增长、内存、swap 和磁盘查询
+- `voice-eval-create` / `voice-eval-score` 离线匿名 A/B 盲评、响度对齐和独立解盲
+- 盲评 v2 五分锚点、设备/置信度/伪影记录、逐句最低分和评价者一致性检查
+- 无需服务器的本地 `evaluate.html`：直接试听参考音/A/B、校验完整性并下载 TSV 评分表
+- 盲评音频两遍 loudnorm，可按材料配置目标 LUFS，并对公开包扫描后端名和本机路径泄漏
+- Qwen 最多三句一次加载的短进程批处理 worker
+- Qwen 显式目标语言、固定种子和按源语言分流的 ICL / speaker-embedding 克隆
+- 源字幕轨与底部硬字幕启发式检测，自动调整中文字幕边距
+- 阶段资源快照：内存空闲率、swap、磁盘、RSS/MLX 峰值
+- 长音频 5 分钟目标分块、句间静音边界、5 秒重叠上下文和跨块文本去重
+- Whisper 分块原子检查点；取消后校验输入指纹并复用已完成块
+- 可恢复任务取消，可终止运行中的 Whisper、Qwen 和 FFmpeg
+- 可配置的 8GiB 磁盘保留线和 50GiB 单任务上限
+
+## 开始使用
+
+```bash
+uv sync --extra dev
+uv run linguadub doctor
+uv run linguadub init /path/to/video.mp4 --language en
+uv run linguadub probe <job-id>
+uv run linguadub extract <job-id>
+uv run linguadub transcribe <job-id>
+uv run linguadub export-review <job-id> --stage transcript
+uv run linguadub import-review <job-id> reviewed.tsv --stage transcript
+uv run linguadub export-review <job-id> --stage translation
+uv run linguadub import-review <job-id> translated.tsv --stage translation
+uv run linguadub synthesize <job-id> --backend system
+uv run linguadub align <job-id>
+uv run linguadub render <job-id>
+uv run linguadub qc <job-id>
+uv run linguadub report <job-id>
+uv run linguadub status <job-id>
+uv run linguadub voice-eval-create spec.json evaluation-dir
+uv run linguadub voice-eval-score evaluation-dir --scorecard evaluator-1.tsv
+```
+
+外部工具可通过环境变量指定：
+
+```bash
+export LINGUADUB_FFMPEG=/path/to/ffmpeg
+export LINGUADUB_FFPROBE=/path/to/ffprobe
+export LINGUADUB_WHISPER=/path/to/whisper-cli
+export LINGUADUB_WHISPER_MODEL=/path/to/ggml-small-q5_1.bin
+export LINGUADUB_MLX_TTS=/path/to/mlx_audio.tts.generate
+export LINGUADUB_ASR_CHUNK_SECONDS=300
+export LINGUADUB_ASR_CHUNK_OVERLAP_SECONDS=5
+export LINGUADUB_MINIMUM_FREE_GIB=8
+export LINGUADUB_MAXIMUM_JOB_GIB=50
+```
+
+请求 `--backend qwen` 时，英语参考使用 ICL，日语参考使用 speaker embedding；两者均显式生成中文，并逐句经过中文回转写 CER 门控。不通过的句子会自动改用系统中文音色。
+
+基于本机客观 CER 和单人盲评，英语 PoC 使用 `temperature=0.5`、`top_p=0.8`、`top_k=20`；日语首轮保持模型默认参数，仅在 CER 为 0.15～0.30 时用同一组保守参数重试，并选择 CER 更低的音频。该策略仍需至少 3 名独立评价者复核，不能视为正式发布结论。
+
+长任务可在另一个终端取消和恢复：
+
+```bash
+uv run linguadub cancel <job-id>
+uv run linguadub resume <job-id> --clear-cancel
+```
+
+默认任务目录为项目内 `jobs/`。输入文件保持原位，只在任务清单中记录绝对路径和 SHA-256，不上传、不覆盖。
+
+## 已验证基线
+
+在 MacBook Air M1 8GB 上用 36.874 秒英语合成测试视频完成端到端回归：最终时长误差 7ms，响度 -16.0 LUFS，真峰值 -1.4 dBFS，自动 QC 通过。官方 VCTK 0.92 `p225` 授权参考音的三句中文 CER 为 0.3333、0.0667、0.0000；两句通过，一句逐句回退。
+
+VCTK 授权样本三句生成耗时 16.13 秒，输出共 11.76 秒，MLX 峰值约 5.25GiB，swap 从 1,527.69MB 增至 3,583.94MB。英语克隆因此保留为受逐句 CER 门控的可选能力。
+
+43.805 秒日语合成测试视频也已完成端到端回归：最终时长误差 5ms，响度 -16.0 LUFS，真峰值 -1.4 dBFS。官方 JVS 授权参考音的初始 ICL 路径三句 CER 为 0.7778、2.8000、0.9333；修正目标语言后仍失败。改用明确 `chinese` + speaker embedding 后，CER 为 0.0000、0.1333、0.0000，3/3 通过。
+
+修复路径三句生成耗时 12.41 秒，输出共 9.28 秒，MLX 峰值约 4.00GiB，仍须 TTS 独占、串行、短进程。这解决了本组可懂度失败，但音色相似度/自然度还需盲评。
+
+三句 Qwen 批处理只加载一次模型，实测 22.86 秒，MLX 峰值约 5.21GiB。底部字幕检测在无字幕源视频上判定为 false，在已有硬字幕成品上判定为 true，并将 `MarginV` 从 24 自动提高到 108。
+
+36.928 秒英语样本用 10 秒核心区强制走 4 块回归（正式默认为 300 秒）：重叠上下文和去重后无时间码重叠，处理 6.86 秒，峰值 RSS 约 447MiB，swap 为 0。
+
+43.840 秒日语样本强制 5 秒目标块时，静音边界将其合并为 5 个完整句段块；转写覆盖至 43.836 秒，无时间码重叠。218.944 秒循环日语中途取消后实测复用 3 个检查点块，剩余 22 块成功继续。
+
+30 分 38.848 秒 ASR 长负载使用正式默认 300 秒目标块，生成 7 个静音对齐块；处理 244.82 秒，约 7.51 倍实时，峰值 RSS 约 499MiB，swap 0。最终 231 段无重叠，末端差 9ms，任务目录 225MiB。
+

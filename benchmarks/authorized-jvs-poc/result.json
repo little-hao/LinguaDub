@@ -1,0 +1,64 @@
+{
+  "date": "2026-11-28",
+  "device": "MacBook Air M1 (2020), 8GB unified memory",
+  "model": "mlx-community/Qwen3-TTS-12Hz-0.6B-Base-8bit",
+  "reference": {
+    "speaker": "jvs001",
+    "authorization": "licensed",
+    "audio": "local-data/authorized-voices/jvs/reference_jvs001.wav",
+    "duration_seconds": 7.577542,
+    "sha256": "e2962f1bfc6c3b86118b22255802a9f2cb733de3bafafdca8e9f516e67fdc11a",
+    "whisper_hypothesis": "また、当時のように、五代妙王と呼ばれる主要な妙王の中央に廃されることも多い。",
+    "whisper_cer": 0.1714285714
+  },
+  "generation": {
+    "wall_seconds": 17.42,
+    "output_audio_seconds": 11.92,
+    "real_time_factor": 1.4614,
+    "throughput_realtime": 0.6843,
+    "mlx_peak_memory_bytes": 5709746061,
+    "maximum_resident_set_bytes": 677740544,
+    "peak_memory_footprint_bytes": 5931751616,
+    "swap_before_mb": 34.12,
+    "swap_after_mb": 2898.88
+  },
+  "items": [
+    {
+      "id": "jvs-batch-01",
+      "target": "欢迎进行批处理测试。",
+      "duration_seconds": 3.04,
+      "whisper_hypothesis": "歡迎新駒旅遊,謝謝!",
+      "cer": 0.7778,
+      "integrated_lufs": -22.86,
+      "true_peak_dbtp": -5.49,
+      "sha256": "3aae9a292e61698056116bd5fd02cc7d928f26bc869dc46031d47b19a740b3a4"
+    },
+    {
+      "id": "jvs-batch-02",
+      "target": "模型在同一进程内继续生成第二句。",
+      "duration_seconds": 4.32,
+      "whisper_hypothesis": "Mokei dai oi-chin chounai kyoujuku seisei dainiku",
+      "cer": 2.8,
+      "integrated_lufs": -26.93,
+      "true_peak_dbtp": -12.25,
+      "sha256": "59580c477182b635b0ece14befd80f0afbfc60ee01921704cf392e0f2f1ed749"
+    },
+    {
+      "id": "jvs-batch-03",
+      "target": "第三句完成后进程退出并释放内存。",
+      "duration_seconds": 4.56,
+      "whisper_hypothesis": "第3区感情报 人潮体室批识砂坊ナイスン",
+      "cer": 0.9333,
+      "integrated_lufs": -26.44,
+      "true_peak_dbtp": -7.15,
+      "sha256": "059287db1772d6c810f9c83c4872359b34643979751b0783014b1af622002928"
+    }
+  ],
+  "gate": {
+    "normalization": "OpenCC t2s before punctuation stripping and Levenshtein distance",
+    "threshold": 0.3,
+    "passed": 0,
+    "failed": 3,
+    "decision": "fallback_system"
+  }
+}

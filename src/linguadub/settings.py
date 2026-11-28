@@ -1,0 +1,89 @@
+from __future__ import annotations
+
+import os
+import shutil
+from dataclasses import dataclass
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+
+def _positive_int(env_name: str, default: int) -> int:
+    raw = os.environ.get(env_name)
+    if raw is None:
+        return default
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise ValueError(f"{env_name} must be an integer") from exc
+    if value <= 0:
+        raise ValueError(f"{env_name} must be greater than zero")
+    return value
+
+
+def _tool(env_name: str, executable: str) -> str | None:
+    configured = os.environ.get(env_name)
+    if configured:
+        return str(Path(configured).expanduser().resolve())
+    return shutil.which(executable)
+
+
+def _mlx_python(mlx_tts: str | None) -> str | None:
+    configured = os.environ.get("LINGUADUB_MLX_PYTHON")
+    if configured:
+        return str(Path(configured).expanduser().resolve())
+    if mlx_tts:
+        sibling = Path(mlx_tts).resolve().with_name("python")
+        if sibling.exists():
+            return str(sibling)
+    return None
+
+
+@dataclass(frozen=True)
+class Settings:
+    project_root: Path = PROJECT_ROOT
+    jobs_root: Path = PROJECT_ROOT / "jobs"
+    database_path: Path = PROJECT_ROOT / "jobs.sqlite3"
+    ffmpeg: str | None = _tool("LINGUADUB_FFMPEG", "ffmpeg")
+    ffprobe: str | None = _tool("LINGUADUB_FFPROBE", "ffprobe")
+    whisper: str | None = _tool("LINGUADUB_WHISPER", "whisper-cli")
+    whisper_model: str | None = os.environ.get("LINGUADUB_WHISPER_MODEL")
+    mlx_tts: str | None = _tool("LINGUADUB_MLX_TTS", "mlx_audio.tts.generate")
+    mlx_python: str | None = _mlx_python(mlx_tts)
+    qwen_model: str = os.environ.get(
+        "LINGUADUB_QWEN_MODEL", "mlx-community/Qwen3-TTS-12Hz-0.6B-Base-8bit"
+    )
+    asr_chunk_seconds: int = _positive_int("LINGUADUB_ASR_CHUNK_SECONDS", 300)
+    asr_chunk_overlap_seconds: int = _positive_int(
+        "LINGUADUB_ASR_CHUNK_OVERLAP_SECONDS", 5
+    )
+    minimum_free_bytes: int = _positive_int(
+        "LINGUADUB_MINIMUM_FREE_GIB", 8
+    ) * 1024**3
+    maximum_job_bytes: int = _positive_int("LINGUADUB_MAXIMUM_JOB_GIB", 50) * 1024**3
+
+    @classmethod
+    def from_env(cls) -> Settings:
+        root = Path(os.environ.get("LINGUADUB_HOME", PROJECT_ROOT)).expanduser().resolve()
+        mlx_tts = _tool("LINGUADUB_MLX_TTS", "mlx_audio.tts.generate")
+        return cls(
+            project_root=root,
+            jobs_root=root / "jobs",
+            database_path=root / "jobs.sqlite3",
+            ffmpeg=_tool("LINGUADUB_FFMPEG", "ffmpeg"),
+            ffprobe=_tool("LINGUADUB_FFPROBE", "ffprobe"),
+            whisper=_tool("LINGUADUB_WHISPER", "whisper-cli"),
+            whisper_model=os.environ.get("LINGUADUB_WHISPER_MODEL"),
+            mlx_tts=mlx_tts,
+            mlx_python=_mlx_python(mlx_tts),
+            qwen_model=os.environ.get(
+                "LINGUADUB_QWEN_MODEL", "mlx-community/Qwen3-TTS-12Hz-0.6B-Base-8bit"
+            ),
+            asr_chunk_seconds=_positive_int("LINGUADUB_ASR_CHUNK_SECONDS", 300),
+            asr_chunk_overlap_seconds=_positive_int(
+                "LINGUADUB_ASR_CHUNK_OVERLAP_SECONDS", 5
+            ),
+            minimum_free_bytes=_positive_int("LINGUADUB_MINIMUM_FREE_GIB", 8) * 1024**3,
+            maximum_job_bytes=_positive_int("LINGUADUB_MAXIMUM_JOB_GIB", 50) * 1024**3,
+        )
+

@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出源码
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: 安装 uv 与 Python
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          python-version: "3.11"
+          enable-cache: true
+
+      - name: 安装锁定依赖
+        run: uv sync --frozen --extra dev
+
+      - name: 静态检查
+        run: uv run ruff check src tests
+
+      - name: 自动化测试
+        run: uv run pytest -q
+
+      - name: 构建包
+        run: uv build

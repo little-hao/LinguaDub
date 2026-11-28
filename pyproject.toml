@@ -1,0 +1,32 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "linguadub"
+version = "0.1.0"
+description = "Local-first video transcription, translation and dubbing pipeline for Apple Silicon"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "opencc-python-reimplemented>=0.1.7,<1",
+  "pydantic>=2.10,<3",
+  "typer>=0.15,<1",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.3,<9", "ruff>=0.9,<1"]
+
+[project.scripts]
+linguadub = "linguadub.cli:app"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/linguadub"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+

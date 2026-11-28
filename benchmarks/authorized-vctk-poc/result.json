@@ -1,0 +1,70 @@
+{
+  "date": "2026-11-28",
+  "device": "MacBook Air M1 (2020), 8GB unified memory",
+  "model": "mlx-community/Qwen3-TTS-12Hz-0.6B-Base-8bit",
+  "reference": {
+    "speaker": "p225",
+    "authorization": "licensed",
+    "audio": "local-data/authorized-voices/vctk/reference_p225_358.wav",
+    "duration_seconds": 3.923042,
+    "sha256": "080403e0149b42eab5292f258af810191d1ec6d42a8770dc55d94decf204032c",
+    "whisper_hypothesis": "The commitment was not long, and it was worth the risk.",
+    "whisper_exact_match": true
+  },
+  "generation": {
+    "wall_seconds": 16.13,
+    "output_audio_seconds": 11.76,
+    "real_time_factor": 1.3716,
+    "throughput_realtime": 0.7291,
+    "mlx_peak_memory_bytes": 5635335031,
+    "maximum_resident_set_bytes": 901300224,
+    "peak_memory_footprint_bytes": 5816605184,
+    "memory_free_percent_before": 62,
+    "memory_free_percent_after": 74,
+    "swap_before_mb": 1527.69,
+    "swap_after_mb": 3583.94
+  },
+  "items": [
+    {
+      "id": "vctk-batch-01",
+      "target": "欢迎进行批处理测试。",
+      "duration_seconds": 2.56,
+      "whisper_hypothesis": "还应进行P处理测试。",
+      "cer": 0.3333,
+      "integrated_lufs": -25.22,
+      "true_peak_dbtp": -8.24,
+      "sha256": "7563740a9acfc485f466be04d146545654af921df34e39748ca7a0fdc3a627d7",
+      "decision": "fallback_system"
+    },
+    {
+      "id": "vctk-batch-02",
+      "target": "模型在同一进程内继续生成第二句。",
+      "duration_seconds": 4.16,
+      "whisper_hypothesis": "模型在同一進程內,繼續生成第二劇。",
+      "cer": 0.0667,
+      "integrated_lufs": -24.76,
+      "true_peak_dbtp": -7.75,
+      "sha256": "b18a54348778626c50ccd3dcdf493babc0562024f0bec56ee11c3fd10bd811a8",
+      "decision": "pass"
+    },
+    {
+      "id": "vctk-batch-03",
+      "target": "第三句完成后进程退出并释放内存。",
+      "duration_seconds": 5.04,
+      "whisper_hypothesis": "第三句完成後,進程退出並釋放內存。",
+      "cer": 0.0,
+      "integrated_lufs": -26.14,
+      "true_peak_dbtp": -7.21,
+      "sha256": "372d846a8d9612e505d2a644f3bdb9864225515c3cf99ae7a74647d1a7032b7c",
+      "decision": "pass"
+    }
+  ],
+  "gate": {
+    "normalization": "OpenCC t2s before punctuation stripping and Levenshtein distance",
+    "pass_threshold": 0.15,
+    "retry_upper_threshold": 0.3,
+    "passed": 2,
+    "failed": 1,
+    "decision": "per_segment_gate"
+  }
+}

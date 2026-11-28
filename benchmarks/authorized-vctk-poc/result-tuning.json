@@ -1,0 +1,173 @@
+{
+  "date": "2026-11-28",
+  "device": "MacBook Air M1 (2020), 8GB unified memory",
+  "model": "mlx-community/Qwen3-TTS-12Hz-0.6B-Base-8bit",
+  "language": "chinese",
+  "clone_mode": "icl",
+  "seed": 20261128,
+  "reference": {
+    "speaker": "p225",
+    "source_language": "en",
+    "text": "The commitment was not long, and it was worth the risk.",
+    "authorization": "licensed",
+    "audio": "local-data/authorized-voices/vctk/reference_p225_358.wav"
+  },
+  "system_memory": {
+    "swap_before_all_variants_mb": 1431.75,
+    "swap_after_all_variants_and_asr_mb": 4515.0,
+    "memory_free_after_percent": 76,
+    "note": "结束值包含本轮英语、日语全部串行生成和 Whisper 回转写，不可归因于单个变体。"
+  },
+  "variants": [
+    {
+      "id": "default",
+      "sampling": {
+        "temperature": null,
+        "top_p": null,
+        "top_k": null,
+        "note": "使用模型当前默认采样参数。"
+      },
+      "generation": {
+        "wall_seconds": 26.3,
+        "output_audio_seconds": 10.72,
+        "real_time_factor": 2.4534,
+        "mlx_peak_memory_bytes": 5308243077,
+        "maximum_resident_set_bytes": 520142848,
+        "peak_memory_footprint_bytes": 5668280576
+      },
+      "items": [
+        {
+          "id": "vctk-default-01",
+          "target": "欢迎进行批处理测试。",
+          "whisper_hypothesis": "欢迎进行P处理测试",
+          "cer": 0.1111,
+          "duration_seconds": 2.4,
+          "integrated_lufs": -24.96,
+          "true_peak_dbtp": -9.79,
+          "sha256": "fdd75c4ee99697c3ed8b2f61ff0c4888c7ec349b59e4f1b086e449ee4e5c8106"
+        },
+        {
+          "id": "vctk-default-02",
+          "target": "模型在同一进程内继续生成第二句。",
+          "whisper_hypothesis": "模型在同一進城內繼續生成第二劇",
+          "cer": 0.1333,
+          "duration_seconds": 4.4,
+          "integrated_lufs": -25.58,
+          "true_peak_dbtp": -7.01,
+          "sha256": "593a1d66360e3fb19b3dfb44720ecdac1fb486271bc99339486518369f5a178a"
+        },
+        {
+          "id": "vctk-default-03",
+          "target": "第三句完成后进程退出并释放内存。",
+          "whisper_hypothesis": "第三句,完成後進程退出並釋放內存。",
+          "cer": 0.0,
+          "duration_seconds": 3.92,
+          "integrated_lufs": -25.11,
+          "true_peak_dbtp": -5.49,
+          "sha256": "b2a22a742e9b97b2ed016d6183d96833aa7aa39c9f4b813a055f6ea8771fa1cd"
+        }
+      ]
+    },
+    {
+      "id": "stable",
+      "sampling": {
+        "temperature": 0.7,
+        "top_p": 0.8,
+        "top_k": 20
+      },
+      "generation": {
+        "wall_seconds": 25.22,
+        "output_audio_seconds": 9.6,
+        "real_time_factor": 2.6271,
+        "mlx_peak_memory_bytes": 5357184409,
+        "maximum_resident_set_bytes": 2221473792,
+        "peak_memory_footprint_bytes": 5672393152
+      },
+      "items": [
+        {
+          "id": "vctk-stable-01",
+          "target": "欢迎进行批处理测试。",
+          "whisper_hypothesis": "欢迎进行P处理测试。",
+          "cer": 0.1111,
+          "duration_seconds": 2.24,
+          "integrated_lufs": -24.55,
+          "true_peak_dbtp": -4.96,
+          "sha256": "e58ba7fbc307fc1776090ad008c9aaba4011a0a5cf9da96a998c1b8f04e2af9f"
+        },
+        {
+          "id": "vctk-stable-02",
+          "target": "模型在同一进程内继续生成第二句。",
+          "whisper_hypothesis": "模型在同一进程内继续生成第二句。",
+          "cer": 0.0,
+          "duration_seconds": 3.36,
+          "integrated_lufs": -23.83,
+          "true_peak_dbtp": -6.97,
+          "sha256": "9e7e9e20d2cd2589c220eda26f29efeb0ad8f46ae2575e72466b3bb88541e025"
+        },
+        {
+          "id": "vctk-stable-03",
+          "target": "第三句完成后进程退出并释放内存。",
+          "whisper_hypothesis": "第三句,完成後進程退出並釋放內存。",
+          "cer": 0.0,
+          "duration_seconds": 4.0,
+          "integrated_lufs": -25.42,
+          "true_peak_dbtp": -4.91,
+          "sha256": "c8c4ca53226aaff523fa6845896b4d1b71f2dc0ef8d507a62b616e6a97697f32"
+        }
+      ]
+    },
+    {
+      "id": "conservative",
+      "sampling": {
+        "temperature": 0.5,
+        "top_p": 0.8,
+        "top_k": 20
+      },
+      "generation": {
+        "wall_seconds": 25.88,
+        "output_audio_seconds": 10.16,
+        "real_time_factor": 2.5472,
+        "mlx_peak_memory_bytes": 5186343038,
+        "maximum_resident_set_bytes": 2223095808,
+        "peak_memory_footprint_bytes": 5662431616
+      },
+      "items": [
+        {
+          "id": "vctk-conservative-01",
+          "target": "欢迎进行批处理测试。",
+          "whisper_hypothesis": "欢迎进行批处理测试。",
+          "cer": 0.0,
+          "duration_seconds": 2.32,
+          "integrated_lufs": -24.44,
+          "true_peak_dbtp": -7.4,
+          "sha256": "569c11eeb4d6f19a1d8d0b62d53f913311c7c69d85479981ca02d6fe85aa6cb2"
+        },
+        {
+          "id": "vctk-conservative-02",
+          "target": "模型在同一进程内继续生成第二句。",
+          "whisper_hypothesis": "模型在同一进程内继续生成第二句。",
+          "cer": 0.0,
+          "duration_seconds": 3.76,
+          "integrated_lufs": -24.42,
+          "true_peak_dbtp": -6.23,
+          "sha256": "393c505a6ac3fee74fb26baab31ec12fe044175bb886e4c0a808227f8f0dcb97"
+        },
+        {
+          "id": "vctk-conservative-03",
+          "target": "第三句完成后进程退出并释放内存。",
+          "whisper_hypothesis": "第三句完成後,進程退出並釋放內存。",
+          "cer": 0.0,
+          "duration_seconds": 4.08,
+          "integrated_lufs": -26.35,
+          "true_peak_dbtp": -5.93,
+          "sha256": "6c66088a7078e0136ddf540456bcb3930b501c07ed2e891fe149014e878fef96"
+        }
+      ]
+    }
+  ],
+  "objective_decision": "conservative",
+  "limitations": [
+    "CER 只衡量 Whisper 回转写后的内容可懂度，不代表音色相似度或自然度。",
+    "采样参数是否正式采用，仍需本轮匿名人工评分。"
+  ]
+}

@@ -1,0 +1,71 @@
+{
+  "date": "2026-11-28",
+  "device": "MacBook Air M1 (2020), 8GB unified memory",
+  "model": "mlx-community/Qwen3-TTS-12Hz-0.6B-Base-8bit",
+  "language": "chinese",
+  "clone_mode": "speaker_embedding",
+  "seed": 20261128,
+  "reference": {
+    "speaker": "jvs001",
+    "authorization": "licensed",
+    "audio": "local-data/authorized-voices/jvs/reference_jvs001.wav",
+    "duration_seconds": 7.577542,
+    "sha256": "e2962f1bfc6c3b86118b22255802a9f2cb733de3bafafdca8e9f516e67fdc11a"
+  },
+  "generation": {
+    "wall_seconds": 12.41,
+    "output_audio_seconds": 9.28,
+    "real_time_factor": 1.3373,
+    "throughput_realtime": 0.7478,
+    "mlx_peak_memory_bytes": 4300039881,
+    "maximum_resident_set_bytes": 1832796160,
+    "peak_memory_footprint_bytes": 5436086592,
+    "swap_before_mb": 2916.56,
+    "swap_after_generation_and_asr_mb": 3606.75,
+    "memory_free_after_percent": 76
+  },
+  "items": [
+    {
+      "id": "jvs-xvec-01",
+      "target": "欢迎进行批处理测试。",
+      "duration_seconds": 1.76,
+      "whisper_hypothesis": "欢迎进行批处理测试",
+      "cer": 0.0,
+      "integrated_lufs": -27.78,
+      "true_peak_dbtp": -9.71,
+      "sha256": "019840ec6f6d49b71a1018122d1b6f7243f529b41da4f472b18f41fad38412e2"
+    },
+    {
+      "id": "jvs-xvec-02",
+      "target": "模型在同一进程内继续生成第二句。",
+      "duration_seconds": 3.52,
+      "whisper_hypothesis": "摩卡在同一进程内继续生成第二句。",
+      "cer": 0.1333,
+      "integrated_lufs": -26.15,
+      "true_peak_dbtp": -9.37,
+      "sha256": "7300dcc8255666c00e80fc05eb7f20b55309416f1ed75d6e1e29251a7f739dde"
+    },
+    {
+      "id": "jvs-xvec-03",
+      "target": "第三句完成后进程退出并释放内存。",
+      "duration_seconds": 4.0,
+      "whisper_hypothesis": "第三句完成後 進程退出並釋放內存。",
+      "cer": 0.0,
+      "integrated_lufs": -29.48,
+      "true_peak_dbtp": -11.85,
+      "sha256": "403c13fa1957c16b831c4f3b990a2ba3b887d44ab66048cb453c0907d30ff9e9"
+    }
+  ],
+  "gate": {
+    "normalization": "OpenCC t2s before punctuation stripping and Levenshtein distance",
+    "threshold": 0.3,
+    "passed": 3,
+    "failed": 0,
+    "decision": "qwen_speaker_embedding_with_per_segment_gate"
+  },
+  "limitations": [
+    "Content intelligibility passed on three sentences only.",
+    "Speaker similarity and naturalness still require blinded human evaluation.",
+    "Swap after value includes the following whisper.cpp back-transcription pass."
+  ]
+}

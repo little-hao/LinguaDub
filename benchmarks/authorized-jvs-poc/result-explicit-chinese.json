@@ -1,0 +1,47 @@
+{
+  "date": "2026-11-28",
+  "device": "MacBook Air M1 (2020), 8GB unified memory",
+  "model": "mlx-community/Qwen3-TTS-12Hz-0.6B-Base-8bit",
+  "change_under_test": "explicit model-supported target language name",
+  "language": "chinese",
+  "clone_mode": "icl",
+  "generation": {
+    "wall_seconds": 18.24,
+    "output_audio_seconds": 10.64,
+    "real_time_factor": 1.7143,
+    "mlx_peak_memory_bytes": 5642375365,
+    "maximum_resident_set_bytes": 658472960,
+    "peak_memory_footprint_bytes": 5798763008,
+    "swap_before_mb": 1750.94,
+    "swap_after_mb": 3172.56
+  },
+  "items": [
+    {
+      "id": "jvs-chinese-01",
+      "target": "欢迎进行批处理测试。",
+      "duration_seconds": 2.4,
+      "whisper_hypothesis": "Finyi 新奇 比丁利 天使",
+      "cer": 1.3333
+    },
+    {
+      "id": "jvs-chinese-02",
+      "target": "模型在同一进程内继续生成第二句。",
+      "duration_seconds": 3.92,
+      "whisper_hypothesis": "慕絲在土耳其人庁內, 計軸生成第二級。",
+      "cer": 0.6667
+    },
+    {
+      "id": "jvs-chinese-03",
+      "target": "第三句完成后进程退出并释放内存。",
+      "duration_seconds": 4.32,
+      "whisper_hypothesis": "第3級 甘子豐 人潮大失 貧失法內存",
+      "cer": 0.8
+    }
+  ],
+  "gate": {
+    "threshold": 0.3,
+    "passed": 0,
+    "failed": 3,
+    "decision": "test_speaker_embedding_clone_mode"
+  }
+}

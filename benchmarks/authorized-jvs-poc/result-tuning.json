@@ -1,0 +1,179 @@
+{
+  "date": "2026-11-28",
+  "device": "MacBook Air M1 (2020), 8GB unified memory",
+  "model": "mlx-community/Qwen3-TTS-12Hz-0.6B-Base-8bit",
+  "language": "chinese",
+  "clone_mode": "speaker_embedding",
+  "seed": 20261128,
+  "reference": {
+    "speaker": "jvs001",
+    "source_language": "ja",
+    "text": "また、東寺のように、五大明王と呼ばれる、主要な明王の中央に配されることも多い。",
+    "contains_kana": true,
+    "authorization": "licensed",
+    "audio": "local-data/authorized-voices/jvs/reference_jvs001.wav"
+  },
+  "system_memory": {
+    "swap_before_all_variants_mb": 1431.75,
+    "swap_after_all_variants_and_asr_mb": 4515.0,
+    "memory_free_after_percent": 76,
+    "note": "结束值包含本轮英语、日语全部串行生成和 Whisper 回转写，不可归因于单个变体。"
+  },
+  "variants": [
+    {
+      "id": "default",
+      "sampling": {
+        "temperature": null,
+        "top_p": null,
+        "top_k": null,
+        "note": "使用模型当前默认采样参数。"
+      },
+      "generation": {
+        "wall_seconds": 12.41,
+        "output_audio_seconds": 9.28,
+        "real_time_factor": 1.3373,
+        "mlx_peak_memory_bytes": 4300039881,
+        "maximum_resident_set_bytes": 1832796160,
+        "peak_memory_footprint_bytes": 5436086592
+      },
+      "items": [
+        {
+          "id": "jvs-xvec-01",
+          "target": "欢迎进行批处理测试。",
+          "whisper_hypothesis": "欢迎进行批处理测试",
+          "cer": 0.0,
+          "duration_seconds": 1.76,
+          "integrated_lufs": -27.78,
+          "true_peak_dbtp": -9.71,
+          "sha256": "019840ec6f6d49b71a1018122d1b6f7243f529b41da4f472b18f41fad38412e2"
+        },
+        {
+          "id": "jvs-xvec-02",
+          "target": "模型在同一进程内继续生成第二句。",
+          "whisper_hypothesis": "摩卡在同一进程内继续生成第二句。",
+          "cer": 0.1333,
+          "duration_seconds": 3.52,
+          "integrated_lufs": -26.15,
+          "true_peak_dbtp": -9.37,
+          "sha256": "7300dcc8255666c00e80fc05eb7f20b55309416f1ed75d6e1e29251a7f739dde"
+        },
+        {
+          "id": "jvs-xvec-03",
+          "target": "第三句完成后进程退出并释放内存。",
+          "whisper_hypothesis": "第三句完成後 進程退出並釋放內存。",
+          "cer": 0.0,
+          "duration_seconds": 4.0,
+          "integrated_lufs": -29.48,
+          "true_peak_dbtp": -11.85,
+          "sha256": "403c13fa1957c16b831c4f3b990a2ba3b887d44ab66048cb453c0907d30ff9e9"
+        }
+      ]
+    },
+    {
+      "id": "stable",
+      "sampling": {
+        "temperature": 0.7,
+        "top_p": 0.8,
+        "top_k": 20
+      },
+      "generation": {
+        "wall_seconds": 19.55,
+        "output_audio_seconds": 9.76,
+        "real_time_factor": 2.0031,
+        "mlx_peak_memory_bytes": 4340098841,
+        "maximum_resident_set_bytes": 2019049472,
+        "peak_memory_footprint_bytes": 5473917376
+      },
+      "items": [
+        {
+          "id": "jvs-stable-01",
+          "target": "欢迎进行批处理测试。",
+          "whisper_hypothesis": "欢迎进行批处理测试。",
+          "cer": 0.0,
+          "duration_seconds": 2.24,
+          "integrated_lufs": -26.47,
+          "true_peak_dbtp": -6.95,
+          "sha256": "a343c4603974b995f16f8c07cf008d6943d3c405c368938f12e8660902c308ba"
+        },
+        {
+          "id": "jvs-stable-02",
+          "target": "模型在同一进程内继续生成第二句。",
+          "whisper_hypothesis": "摩揭在同一进城内继续生成第二句",
+          "cer": 0.2,
+          "duration_seconds": 3.44,
+          "integrated_lufs": -25.83,
+          "true_peak_dbtp": -8.19,
+          "sha256": "1f9992c79e52c1d623982e637dcccae0c43ba9651039d45e9b759e9d411df5d6"
+        },
+        {
+          "id": "jvs-stable-03",
+          "target": "第三句完成后进程退出并释放内存。",
+          "whisper_hypothesis": "第三句完成后进程退出并释放内存。",
+          "cer": 0.0,
+          "duration_seconds": 4.08,
+          "integrated_lufs": -30.1,
+          "true_peak_dbtp": -11.52,
+          "sha256": "4748a3881d829e896bb17bbab0f009841a428c8d93107788c20460d5496d3c91"
+        }
+      ]
+    },
+    {
+      "id": "conservative",
+      "sampling": {
+        "temperature": 0.5,
+        "top_p": 0.8,
+        "top_k": 20
+      },
+      "generation": {
+        "wall_seconds": 21.51,
+        "output_audio_seconds": 10.48,
+        "real_time_factor": 2.0525,
+        "mlx_peak_memory_bytes": 4380094297,
+        "maximum_resident_set_bytes": 2222145536,
+        "peak_memory_footprint_bytes": 5541435840
+      },
+      "items": [
+        {
+          "id": "jvs-conservative-01",
+          "target": "欢迎进行批处理测试。",
+          "whisper_hypothesis": "欢迎进行批处理测试。",
+          "cer": 0.0,
+          "duration_seconds": 2.24,
+          "integrated_lufs": -28.3,
+          "true_peak_dbtp": -9.3,
+          "sha256": "7f1e2ec4528282392938ec3fe267a18475929d940c30a41ceeaed89e44cba3c9"
+        },
+        {
+          "id": "jvs-conservative-02",
+          "target": "模型在同一进程内继续生成第二句。",
+          "whisper_hypothesis": "摩揭在同意进程内继续生成第二句。",
+          "cer": 0.2,
+          "duration_seconds": 4.08,
+          "integrated_lufs": -25.75,
+          "true_peak_dbtp": -7.61,
+          "sha256": "b37d3cd6eab0077f3dc274680b03e1e9f1f5b0d4e026e8b74efef701999947c8"
+        },
+        {
+          "id": "jvs-conservative-03",
+          "target": "第三句完成后进程退出并释放内存。",
+          "whisper_hypothesis": "第三句完成后进程退出并释放内存。",
+          "cer": 0.0,
+          "duration_seconds": 4.16,
+          "integrated_lufs": -30.3,
+          "true_peak_dbtp": -10.16,
+          "sha256": "09cb65f24e43b3d129fc03763da70efc7edc81f587bf8bc80ab94daea24c35d9"
+        }
+      ]
+    }
+  ],
+  "objective_decision": {
+    "sentence_1": "stable_and_conservative_enter_blind_evaluation",
+    "sentence_2": "keep_default_and_exclude_tuned_variants",
+    "sentence_3": "conservative_enters_as_control"
+  },
+  "limitations": [
+    "CER 只衡量 Whisper 回转写后的内容可懂度，不代表音色相似度或自然度。",
+    "第二句两个调参变体 CER 均由 0.1333 升至 0.2000，因此不进入人工盲评。",
+    "采样参数是否正式采用，仍需本轮匿名人工评分。"
+  ]
+}

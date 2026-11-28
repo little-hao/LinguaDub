@@ -1,0 +1,257 @@
+from pathlib import Path
+
+import pytest
+
+from linguadub.domain.job import Job, SourceFile
+from linguadub.domain.segment import Segment
+from linguadub.domain.voice import VoiceReference
+from linguadub.files import atomic_write_json, write_jsonl
+from linguadub.orchestrator import Orchestrator
+from linguadub.qwen_batch_worker import generation_options, normalize_language
+from linguadub.repository import JobRepository
+from linguadub.review import load_segments
+from linguadub.settings import Settings
+from linguadub.synthesize import (
+    CONSERVATIVE_GENERATION,
+    _chunks,
+    _qwen_generation_options,
+    synthesize,
+)
+
+
+def test_qwen_batches_are_limited_to_three() -> None:
+    segments = [
+        Segment(
+            id=f"seg-{index:04d}",
+            start_ms=index * 1000,
+            end_ms=(index + 1) * 1000,
+            source_lang="en",
+            source_text_raw="test",
+        )
+        for index in range(7)
+    ]
+    batches = _chunks(segments)
+    assert [len(batch) for batch in batches] == [3, 3, 1]
+
+
+def test_qwen_generation_policy_uses_measured_language_defaults() -> None:
+    assert _qwen_generation_options("en", 1) == CONSERVATIVE_GENERATION
+    assert _qwen_generation_options("en", 2) == CONSERVATIVE_GENERATION
+    assert _qwen_generation_options("ja", 1) == {}
+    assert _qwen_generation_options("ja", 2) == CONSERVATIVE_GENERATION
+    assert _qwen_generation_options("fr", 1) == {}
+
+
+def test_qwen_language_aliases_use_model_supported_names() -> None:
+    assert normalize_language(None) == "chinese"
+    assert normalize_language("zh") == "chinese"
+    assert normalize_language("zh-CN") == "chinese"
+    assert normalize_language("ja") == "japanese"
+
+
+def test_qwen_generation_options_are_allowlisted_and_validated() -> None:
+    assert generation_options(
+        {"temperature": 0.5, "top_p": 0.8, "top_k": 20}
+    ) == {"temperature": 0.5, "top_p": 0.8, "top_k": 20}
+    with pytest.raises(ValueError, match="unsupported generation options"):
+        generation_options({"unsafe": 1})
+    with pytest.raises(ValueError, match="top_p"):
+        generation_options({"top_p": 0})
+
+
+def test_qwen_high_cer_falls_back_to_system(tmp_path: Path, monkeypatch) -> None:
+    settings = Settings(
+        project_root=tmp_path,
+        jobs_root=tmp_path / "jobs",
+        database_path=tmp_path / "db",
+    )
+    repository = JobRepository(settings)
+    repository.create_layout("job-1")
+    job = Job(
+        id="job-1",
+        title="Fallback",
+        source_language="ja",
+        source=SourceFile(path="/tmp/a.mp4", sha256="a" * 64, size_bytes=1),
+    )
+    translation = repository.job_dir(job.id) / "translation" / "translation.approved.jsonl"
+    write_jsonl(
+        translation,
+        [
+            Segment(
+                id="seg-0001",
+                start_ms=0,
+                end_ms=3000,
+                source_lang="ja",
+                source_text_raw="テスト",
+                source_text_approved="テスト",
+                zh_text_approved="中文测试",
+            )
+        ],
+    )
+    voice_audio = repository.job_dir(job.id) / "voice" / "spk-01.wav"
+    voice_audio.write_bytes(b"voice")
+    voice_manifest = repository.job_dir(job.id) / "voice" / "spk-01.json"
+    atomic_write_json(
+        voice_manifest,
+        VoiceReference(
+            speaker="spk-01",
+            audio_path=str(voice_audio),
+            ref_text="テスト音声です",
+            source_start_ms=0,
+            source_end_ms=3000,
+            authorization="synthetic",
+        ),
+    )
+    job.artifacts["translation_approved"] = str(translation)
+    job.artifacts["voice_reference_spk-01"] = str(voice_manifest)
+    repository.save(job)
+
+    clone_modes = []
+    generations = []
+
+    def fake_qwen(
+        segments,
+        output_dir,
+        settings,
+        log_path,
+        reference,
+        attempt,
+        cancel_path=None,
+        clone_mode="icl",
+        generation=None,
+    ):
+        clone_modes.append(clone_mode)
+        generations.append(generation)
+        outputs = {}
+        for segment in segments:
+            output = output_dir / f"{segment.id}_attempt{attempt}.wav"
+            output.write_bytes(b"qwen")
+            segment.tts_attempt = attempt
+            segment.tts_backend = "qwen3_base_8bit"
+            outputs[segment.id] = output
+        return outputs, 123456
+
+    def fake_system(segment, output, settings, log_path, voice, rate, cancel_path=None):
+        output.write_bytes(b"system")
+        segment.tts_backend = "macos_say:Tingting:160wpm"
+        segment.tts_attempt = 1
+
+    monkeypatch.setattr("linguadub.synthesize.ensure_memory_headroom", lambda: 50)
+    monkeypatch.setattr("linguadub.synthesize._qwen_batch_tts", fake_qwen)
+    monkeypatch.setattr("linguadub.synthesize._quality_gate", lambda *args: 0.8)
+    monkeypatch.setattr("linguadub.synthesize._system_tts", fake_system)
+
+    result = synthesize(
+        job,
+        repository,
+        Orchestrator(repository),
+        settings,
+        backend="qwen",
+    )
+    segment = load_segments(Path(result.artifacts["voiced_segments"]))[0]
+    assert segment.tts_backend.startswith("macos_say")
+    assert segment.tts_fallback_reason == "qwen_cer:0.8000"
+    assert segment.tts_attempt == 2
+    assert clone_modes == ["speaker_embedding"]
+    assert generations == [{}]
+
+
+def test_japanese_clone_uses_speaker_embedding_and_cer_gate(
+    tmp_path: Path, monkeypatch
+) -> None:
+    settings = Settings(
+        project_root=tmp_path,
+        jobs_root=tmp_path / "jobs",
+        database_path=tmp_path / "db",
+    )
+    repository = JobRepository(settings)
+    repository.create_layout("job-ja-default")
+    job = Job(
+        id="job-ja-default",
+        title="Japanese speaker embedding",
+        source_language="ja",
+        source=SourceFile(path="/tmp/a.mp4", sha256="a" * 64, size_bytes=1),
+    )
+    translation = repository.job_dir(job.id) / "translation" / "translation.approved.jsonl"
+    write_jsonl(
+        translation,
+        [
+            Segment(
+                id="seg-0001",
+                start_ms=0,
+                end_ms=3000,
+                source_lang="ja",
+                source_text_raw="テスト",
+                source_text_approved="テスト",
+                zh_text_approved="中文测试",
+            )
+        ],
+    )
+    voice_audio = repository.job_dir(job.id) / "voice" / "spk-01.wav"
+    voice_audio.write_bytes(b"voice")
+    voice_manifest = repository.job_dir(job.id) / "voice" / "spk-01.json"
+    atomic_write_json(
+        voice_manifest,
+        VoiceReference(
+            speaker="spk-01",
+            audio_path=str(voice_audio),
+            ref_text="テスト音声です",
+            source_start_ms=0,
+            source_end_ms=3000,
+            authorization="synthetic",
+        ),
+    )
+    job.artifacts["translation_approved"] = str(translation)
+    job.artifacts["voice_reference_spk-01"] = str(voice_manifest)
+    repository.save(job)
+
+    clone_modes = []
+    generations = []
+
+    def fake_qwen(
+        segments,
+        output_dir,
+        settings,
+        log_path,
+        reference,
+        attempt,
+        cancel_path=None,
+        clone_mode="icl",
+        generation=None,
+    ):
+        clone_modes.append(clone_mode)
+        generations.append(generation)
+        outputs = {}
+        for segment in segments:
+            output = output_dir / f"{segment.id}_attempt{attempt}.wav"
+            output.write_bytes(b"qwen")
+            segment.tts_attempt = attempt
+            segment.tts_backend = "qwen3_base_8bit"
+            outputs[segment.id] = output
+        return outputs, 123456
+
+    def fail_system(*args, **kwargs):
+        raise AssertionError("Passing Japanese Qwen audio must not use system TTS")
+
+    monkeypatch.setattr("linguadub.synthesize.ensure_memory_headroom", lambda: 50)
+    monkeypatch.setattr("linguadub.synthesize._qwen_batch_tts", fake_qwen)
+    quality_results = iter((0.2, 0.1))
+    monkeypatch.setattr(
+        "linguadub.synthesize._quality_gate", lambda *args: next(quality_results)
+    )
+    monkeypatch.setattr("linguadub.synthesize._system_tts", fail_system)
+
+    result = synthesize(
+        job,
+        repository,
+        Orchestrator(repository),
+        settings,
+        backend="qwen",
+    )
+    segment = load_segments(Path(result.artifacts["voiced_segments"]))[0]
+    assert segment.tts_backend == "qwen3_base_8bit"
+    assert segment.status == "voiced_qwen_qc_passed"
+    assert segment.cer == 0.1
+    assert clone_modes == ["speaker_embedding", "speaker_embedding"]
+    assert generations == [{}, CONSERVATIVE_GENERATION]
+
