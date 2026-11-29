@@ -163,3 +163,20 @@ def test_review_rejects_duplicate_ids(tmp_path: Path) -> None:
     with pytest.raises(RuntimeError, match="review IDs must be unique"):
         import_review(job, repository, "transcript", review)
 
+
+def test_translation_export_prefers_generated_draft(tmp_path: Path) -> None:
+    job, repository = _raw_review_job(tmp_path)
+    transcript = export_review(job, repository, "transcript", tmp_path / "transcript.tsv")
+    import_review(job, repository, "transcript", transcript)
+    job = repository.load(job.id)
+    segment = load_segments(Path(job.artifacts["transcript_approved"]))[0]
+    segment.zh_text_draft = "自动翻译草稿"
+    draft = repository.job_dir(job.id) / "translation/translation.draft.jsonl"
+    write_jsonl(draft, [segment])
+    job.artifacts["translation_draft"] = str(draft)
+    repository.save(job)
+
+    review = export_review(job, repository, "translation", tmp_path / "translation.tsv")
+
+    assert "自动翻译草稿" in review.read_text(encoding="utf-8-sig")
+

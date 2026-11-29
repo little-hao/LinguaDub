@@ -13,12 +13,12 @@ LinguaDub v0.1 初版 Demo 已完成，适合在另一台 Apple Silicon Mac 上�
 - 按句段说话人路由授权参考音，分说话人串行分批与独立回退；
 - 软字幕、硬字幕、响度、真峰值、时长和五点抽帧 QC；
 - 任务取消、恢复、分块检查点、磁盘与内存保护；
-- 61 项测试、Ruff 静态检查和 Python 包构建。
+- 83 项测试和 Ruff 静态检查。
 
 未完成但不阻塞初版：
 
 - 至少 3 名独立评价者的正式音色结论；
-- 非循环长对话验收、自动说话人分离和自动翻译适配器。
+- 非循环长对话验收、自动说话人分离和本地翻译模型实测。
 
 ## 新环境初始化
 
@@ -46,6 +46,8 @@ export LINGUADUB_WHISPER=/absolute/path/to/whisper-cli
 export LINGUADUB_WHISPER_MODEL=/absolute/path/to/ggml-small-q5_1.bin
 export LINGUADUB_MLX_TTS=/absolute/path/to/mlx_audio.tts.generate
 export LINGUADUB_QWEN_MODEL=mlx-community/Qwen3-TTS-12Hz-0.6B-Base-8bit
+export LINGUADUB_TRANSLATION_BASE_URL=http://127.0.0.1:1234
+export LINGUADUB_TRANSLATION_MODEL=/absolute/path/or/local-model-name
 ```
 
 若模型已下载到自定义缓存，可在运行 Qwen 前设置：
@@ -69,6 +71,8 @@ uv run linguadub transcribe <job-id>
 
 转写和翻译必须通过 `export-review` / `import-review` 明确确认。音色参考只能使用本人、明确授权、许可材料或合成材料。不得把私人视频、音色、`jobs/`、`local-data/`、评分私钥或模型上传到 GitHub。
 
+自动翻译适配器默认关闭。`translate --backend local-openai` 只允许显式配置的本机回环 OpenAI-compatible 服务，生成的是草稿，不会越过人工翻译批准门。模拟服务测试只证明接口和安全边界可用；在指定本地模型完成真实英/日到中文评测前，不得宣称翻译质量或 M1 性能已验证。
+
 多说话人任务应在转写审校 TSV 中填写 `speaker`。标识限 1～64 个字符，只允许字母、数字、点、下划线和连字符；翻译审校中不得改变已批准的标识。
 
 ## 数据与 Git 边界
@@ -91,4 +95,5 @@ uv run linguadub transcribe <job-id>
 1. 增加至少 3 名独立评价者，复核当前采样策略。
 2. 使用非循环长对话做语义、说话人标注、节奏和字幕验收。
 3. 优先对同一 JVS 说话人的多个 5～15 秒参考片段做 A/B，再决定是否下载更大日语语料。
-4. 在取得本机性能数据后，再决定是否增加自动翻译适配器或本地 UI。
+4. 选择适合 8GB M1 的本地翻译模型，记录英/日到中文质量、耗时、峰值内存和 swap，再决定正式默认模型。
+5. 自动翻译实测通过后，再评估本地 UI。

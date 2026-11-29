@@ -54,6 +54,12 @@ class Settings:
     qwen_model: str = os.environ.get(
         "LINGUADUB_QWEN_MODEL", "mlx-community/Qwen3-TTS-12Hz-0.6B-Base-8bit"
     )
+    translation_base_url: str | None = os.environ.get("LINGUADUB_TRANSLATION_BASE_URL")
+    translation_model: str | None = os.environ.get("LINGUADUB_TRANSLATION_MODEL")
+    translation_timeout_seconds: int = _positive_int(
+        "LINGUADUB_TRANSLATION_TIMEOUT_SECONDS", 120
+    )
+    translation_max_attempts: int = _positive_int("LINGUADUB_TRANSLATION_MAX_ATTEMPTS", 2)
     asr_chunk_seconds: int = _positive_int("LINGUADUB_ASR_CHUNK_SECONDS", 300)
     asr_chunk_overlap_seconds: int = _positive_int(
         "LINGUADUB_ASR_CHUNK_OVERLAP_SECONDS", 5
@@ -79,6 +85,14 @@ class Settings:
             mlx_python=_mlx_python(mlx_tts),
             qwen_model=os.environ.get(
                 "LINGUADUB_QWEN_MODEL", "mlx-community/Qwen3-TTS-12Hz-0.6B-Base-8bit"
+            ),
+            translation_base_url=os.environ.get("LINGUADUB_TRANSLATION_BASE_URL"),
+            translation_model=os.environ.get("LINGUADUB_TRANSLATION_MODEL"),
+            translation_timeout_seconds=_positive_int(
+                "LINGUADUB_TRANSLATION_TIMEOUT_SECONDS", 120
+            ),
+            translation_max_attempts=_positive_int(
+                "LINGUADUB_TRANSLATION_MAX_ATTEMPTS", 2
             ),
             asr_chunk_seconds=_positive_int("LINGUADUB_ASR_CHUNK_SECONDS", 300),
             asr_chunk_overlap_seconds=_positive_int(

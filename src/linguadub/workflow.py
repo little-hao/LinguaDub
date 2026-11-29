@@ -13,10 +13,11 @@ from linguadub.stages.extract import extract
 from linguadub.stages.probe import probe
 from linguadub.stages.transcribe import transcribe
 from linguadub.synthesize import synthesize
+from linguadub.translation import translate
 
 REVIEW_STATES = {JobStatus.TRANSCRIPT_REVIEW, JobStatus.TRANSLATION_REVIEW}
 
-STAGE_ORDER = ("probe", "extract", "transcribe", "synthesize", "align", "render", "qc")
+STAGE_ORDER = ("probe", "extract", "transcribe", "translate", "synthesize", "align", "render", "qc")
 ARTIFACT_STAGE = {
     "probe": "probe",
     "audio_source_48k": "extract",
@@ -26,7 +27,8 @@ ARTIFACT_STAGE = {
     "transcript_segments": "transcribe",
     "transcript_chunk_manifest": "transcribe",
     "transcript_approved": "transcribe",
-    "translation_approved": "transcribe",
+    "translation_draft": "translate",
+    "translation_approved": "translate",
     "voiced_segments": "synthesize",
     "aligned_audio": "align",
     "aligned_segments": "align",
@@ -50,6 +52,8 @@ def invalidate_from(job: Job, repository: JobRepository, stage: str) -> None:
             job.stage_history.append(previous.model_copy(deep=True))
     if stage in {"probe", "extract", "transcribe"}:
         job.status = JobStatus.CREATED if stage == "probe" else JobStatus.PROBED
+    elif stage == "translate":
+        job.status = JobStatus.TRANSCRIPT_REVIEW
     elif stage == "synthesize":
         job.status = JobStatus.TRANSLATION_REVIEW
     elif stage == "align":
@@ -68,6 +72,7 @@ def resume(
     settings: Settings,
     *,
     backend: str = "system",
+    translation_backend: str = "manual",
     voice: str = "Tingting",
     rate: int = 160,
     until: JobStatus | None = None,
@@ -90,6 +95,15 @@ def resume(
             continue
         if "transcript_approved" not in job.artifacts:
             return job
+        if "translation_draft" not in job.artifacts:
+            job = translate(
+                job,
+                repository,
+                orchestrator,
+                settings,
+                backend=translation_backend,
+            )
+            continue
         if "translation_approved" not in job.artifacts:
             return job
         if "voiced_segments" not in job.artifacts or job.status == JobStatus.TRANSLATION_REVIEW:
@@ -151,16 +165,22 @@ def rerun_stage(
     settings: Settings,
     *,
     backend: str = "system",
+    translation_backend: str = "manual",
     voice: str = "Tingting",
     rate: int = 160,
 ) -> Job:
     if stage not in STAGE_ORDER:
-        raise ValueError("stage must be probe, extract, transcribe, synthesize, align, render, or qc")
+        raise ValueError(
+            "stage must be probe, extract, transcribe, translate, synthesize, align, render, or qc"
+        )
     invalidate_from(job, repository, stage)
     actions = {
         "probe": lambda: probe(job, orchestrator, settings),
         "extract": lambda: extract(job, orchestrator, settings),
         "transcribe": lambda: transcribe(job, orchestrator, settings),
+        "translate": lambda: translate(
+            job, repository, orchestrator, settings, backend=translation_backend
+        ),
         "synthesize": lambda: synthesize(
             job, repository, orchestrator, settings, backend=backend, voice=voice, rate=rate
         ),

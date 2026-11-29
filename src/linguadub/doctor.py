@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from linguadub.settings import Settings
+from linguadub.translation import normalize_local_base_url
 
 
 def _version(command: list[str]) -> str | None:
@@ -32,6 +33,13 @@ def _sha256(path: Path) -> str:
 def diagnose(settings: Settings) -> dict[str, Any]:
     model_path = Path(settings.whisper_model).expanduser().resolve() if settings.whisper_model else None
     disk = shutil.disk_usage(settings.project_root)
+    translation_url_safe = False
+    if settings.translation_base_url:
+        try:
+            normalize_local_base_url(settings.translation_base_url)
+            translation_url_safe = True
+        except ValueError:
+            pass
     checks: dict[str, Any] = {
         "platform": {
             "system": platform.system(),
@@ -70,6 +78,15 @@ def diagnose(settings: Settings) -> dict[str, Any]:
             "size_bytes": model_path.stat().st_size if model_path and model_path.exists() else None,
             "sha256": _sha256(model_path) if model_path and model_path.exists() else None,
         },
+        "translation": {
+            "backend": "local-openai",
+            "base_url": settings.translation_base_url,
+            "model": settings.translation_model,
+            "timeout_seconds": settings.translation_timeout_seconds,
+            "max_attempts": settings.translation_max_attempts,
+            "loopback_safe": translation_url_safe,
+            "human_approval_required": True,
+        },
     }
     if platform.system() == "Darwin":
         checks["memory_pressure"] = _version(["memory_pressure", "-Q"])
@@ -82,6 +99,9 @@ def diagnose(settings: Settings) -> dict[str, Any]:
         and checks["whisper_model"]["exists"]
     )
     checks["ready_for_qwen"] = bool(settings.mlx_tts and settings.mlx_python)
+    checks["ready_for_local_translation"] = bool(
+        translation_url_safe and settings.translation_model
+    )
     return checks
 
 

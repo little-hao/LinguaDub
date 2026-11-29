@@ -36,7 +36,11 @@ def load_segments(path: Path) -> list[Segment]:
 def export_review(job: Job, _repository: JobRepository, stage: str, output: Path) -> Path:
     if stage not in {"transcript", "translation"}:
         raise ValueError("stage must be transcript or translation")
-    source_key = "transcript_approved" if stage == "translation" else "transcript_segments"
+    source_key = (
+        "translation_draft"
+        if stage == "translation" and job.artifacts.get("translation_draft")
+        else "transcript_approved" if stage == "translation" else "transcript_segments"
+    )
     source = Path(job.artifacts.get(source_key, ""))
     if not source.is_file():
         if stage == "translation":

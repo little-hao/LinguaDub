@@ -4,7 +4,7 @@ LinguaDub 是面向 Apple Silicon 的本地视频转写、翻译和中文配音�
 
 ## v0.1 Demo 状态
 
-初版 Demo 已完成。英语和日语均已在 MacBook Air M1 8GB 上跑通转写、人工审校翻译、跨语言中文音色合成、CER 门控、时间轴对齐、字幕封装和 QC，最终任务状态为 `qc_passed`。当前 75 项自动化测试与包构建通过。
+初版 Demo 已完成。英语和日语均已在 MacBook Air M1 8GB 上跑通转写、人工审校翻译、跨语言中文音色合成、CER 门控、时间轴对齐、字幕封装和 QC，最终任务状态为 `qc_passed`。当前 83 项自动化测试通过。
 
 源码仓库只保存代码、测试和脱敏后的实测报告。视频、音频、模型、任务目录、评分私钥、数据库以及包含本机绝对路径的请求和日志均由 `.gitignore` 排除。换机开发步骤见 [`docs/DEVELOPMENT_HANDOFF.md`](docs/DEVELOPMENT_HANDOFF.md)。
 
@@ -17,6 +17,7 @@ LinguaDub 是面向 Apple Silicon 的本地视频转写、翻译和中文配音�
 - `extract` 48kHz 源音频与 16kHz ASR 音频提取
 - `transcribe` whisper.cpp 英/日语转写、SRT/JSON 与规范化 JSONL
 - `export-review` / `import-review` 转写与翻译人工审校
+- `translate` 手工空白草稿或本机 OpenAI-compatible 自动翻译草稿；强制保留人工批准门
 - 转写 TSV 中的多说话人标注，以及翻译阶段说话人锁定校验
 - `select-voice` 带授权记录的 3–8 秒音色参考
 - `synthesize` 逐句中文 TTS，支持系统回退和 Qwen 适配器
@@ -52,6 +53,7 @@ uv run linguadub extract <job-id>
 uv run linguadub transcribe <job-id>
 uv run linguadub export-review <job-id> --stage transcript
 uv run linguadub import-review <job-id> reviewed.tsv --stage transcript
+uv run linguadub translate <job-id> --backend manual
 uv run linguadub export-review <job-id> --stage translation
 uv run linguadub import-review <job-id> translated.tsv --stage translation
 uv run linguadub synthesize <job-id> --backend system
@@ -74,11 +76,25 @@ export LINGUADUB_FFPROBE=/path/to/ffprobe
 export LINGUADUB_WHISPER=/path/to/whisper-cli
 export LINGUADUB_WHISPER_MODEL=/path/to/ggml-small-q5_1.bin
 export LINGUADUB_MLX_TTS=/path/to/mlx_audio.tts.generate
+export LINGUADUB_TRANSLATION_BASE_URL=http://127.0.0.1:1234
+export LINGUADUB_TRANSLATION_MODEL=/path/or/local-model-name
+export LINGUADUB_TRANSLATION_TIMEOUT_SECONDS=120
+export LINGUADUB_TRANSLATION_MAX_ATTEMPTS=2
 export LINGUADUB_ASR_CHUNK_SECONDS=300
 export LINGUADUB_ASR_CHUNK_OVERLAP_SECONDS=5
 export LINGUADUB_MINIMUM_FREE_GIB=8
 export LINGUADUB_MAXIMUM_JOB_GIB=50
 ```
+
+自动翻译为可选能力，默认仍为 `manual`。`local-openai` 仅接受带显式端口的 `localhost`、`127.0.0.1` 或 `::1` 回环地址，不使用付费 API，也不上传文本。服务需提供 OpenAI-compatible `POST /v1/chat/completions`；若配置地址已以 `/v1` 结尾则不会重复拼接。生成结果只写入 `translation.draft.jsonl`，必须经 `export-review` / `import-review` 人工确认后，流水线才会进入配音。可用以下命令启用：
+
+```bash
+uv run linguadub translate <job-id> --backend local-openai
+# 或让恢复流程在转写批准后自动生成草稿
+uv run linguadub resume <job-id> --translation-backend local-openai
+```
+
+当前自动化测试使用本机模拟 HTTP 服务验证接口、失败重试、ID 完整性与人工批准门，不代表任何实际翻译模型的质量或 M1 性能结论。
 
 请求 `--backend qwen` 时，英语参考使用 ICL，日语参考使用 speaker embedding；两者均显式生成中文，并逐句经过中文回转写 CER 门控。不通过的句子会自动改用系统中文音色。
 

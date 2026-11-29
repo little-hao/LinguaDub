@@ -28,6 +28,7 @@ from linguadub.stages.extract import extract as extract_stage
 from linguadub.stages.probe import probe as probe_stage
 from linguadub.stages.transcribe import transcribe as transcribe_stage
 from linguadub.synthesize import synthesize as synthesize_job
+from linguadub.translation import translate as translate_job
 from linguadub.voice_evaluation import (
     create_voice_evaluation,
     score_voice_evaluation,
@@ -147,6 +148,27 @@ def transcribe(job_id: str) -> None:
     job = _cancellable(lambda: transcribe_stage(repository.load(job_id), orchestrator, settings))
     typer.echo(job.status.value)
     typer.echo(job.artifacts["transcript_segments"])
+
+
+@app.command()
+def translate(
+    job_id: str,
+    backend: Annotated[
+        str, typer.Option(help="manual 或 local-openai")
+    ] = "manual",
+) -> None:
+    """生成中文翻译草稿；所有后端均须人工审校后才能进入配音。"""
+    settings, repository, orchestrator = _context()
+    job = _cancellable(
+        lambda: translate_job(
+            repository.load(job_id),
+            repository,
+            orchestrator,
+            settings,
+            backend=backend,
+        )
+    )
+    typer.echo(job.artifacts["translation_draft"])
 
 
 @app.command("export-review")
@@ -306,6 +328,9 @@ def qc(job_id: str) -> None:
 def resume(
     job_id: str,
     backend: Annotated[str, typer.Option(help="system 或 qwen")] = "system",
+    translation_backend: Annotated[
+        str, typer.Option("--translation-backend", help="manual 或 local-openai")
+    ] = "manual",
     voice: Annotated[str, typer.Option()] = "Tingting",
     rate: Annotated[int, typer.Option(min=80, max=300)] = 160,
     clear_cancel: Annotated[
@@ -325,6 +350,7 @@ def resume(
             orchestrator,
             settings,
             backend=backend,
+            translation_backend=translation_backend,
             voice=voice,
             rate=rate,
         )
@@ -337,6 +363,9 @@ def run_until(
     job_id: str,
     until: Annotated[str | None, typer.Option(help="目标任务状态")] = None,
     backend: Annotated[str, typer.Option(help="system 或 qwen")] = "system",
+    translation_backend: Annotated[
+        str, typer.Option("--translation-backend", help="manual 或 local-openai")
+    ] = "manual",
     voice: Annotated[str, typer.Option()] = "Tingting",
     rate: Annotated[int, typer.Option(min=80, max=300)] = 160,
     clear_cancel: Annotated[
@@ -360,6 +389,7 @@ def run_until(
             orchestrator,
             settings,
             backend=backend,
+            translation_backend=translation_backend,
             voice=voice,
             rate=rate,
             until=target,
@@ -391,6 +421,9 @@ def rerun(
     job_id: str,
     stage: Annotated[str, typer.Option(help="要重新运行的阶段")],
     backend: Annotated[str, typer.Option(help="system 或 qwen")] = "system",
+    translation_backend: Annotated[
+        str, typer.Option("--translation-backend", help="manual 或 local-openai")
+    ] = "manual",
     voice: Annotated[str, typer.Option()] = "Tingting",
     rate: Annotated[int, typer.Option(min=80, max=300)] = 160,
 ) -> None:
@@ -404,6 +437,7 @@ def rerun(
             orchestrator,
             settings,
             backend=backend,
+            translation_backend=translation_backend,
             voice=voice,
             rate=rate,
         )
