@@ -1,9 +1,7 @@
 from __future__ import annotations
 
 import json
-import re
 from collections.abc import Callable
-from datetime import datetime
 from pathlib import Path
 from typing import Annotated, TypeVar
 
@@ -11,8 +9,8 @@ import typer
 
 from linguadub.align import align as align_job
 from linguadub.doctor import diagnose, format_diagnosis
-from linguadub.domain.job import Job, JobStatus, SourceFile
-from linguadub.files import sha256_file
+from linguadub.domain.job import JobStatus
+from linguadub.job_service import initialize_job
 from linguadub.job_status import build_job_status, format_job_status
 from linguadub.local_ui import serve_ui
 from linguadub.orchestrator import Orchestrator
@@ -21,7 +19,6 @@ from linguadub.quality_control import quality_control
 from linguadub.render import render as render_job
 from linguadub.reporting import write_report
 from linguadub.repository import JobRepository
-from linguadub.resources import ensure_disk_headroom
 from linguadub.review import export_review as export_review_file
 from linguadub.review import import_review as import_review_file
 from linguadub.settings import Settings
@@ -62,11 +59,6 @@ def _context() -> tuple[Settings, JobRepository, Orchestrator]:
     return settings, repository, Orchestrator(repository)
 
 
-def _slug(text: str) -> str:
-    value = re.sub(r"[^A-Za-z0-9._-]+", "-", text).strip("-._").lower()
-    return value[:32] or "video"
-
-
 @app.command()
 def doctor() -> None:
     """检查本机、磁盘、媒体工具和 Whisper 配置。"""
@@ -89,24 +81,9 @@ def init_job(
     if language not in {"en", "ja"}:
         raise typer.BadParameter("language must be 'en' or 'ja'")
     settings, repository, _ = _context()
-    ensure_disk_headroom(
-        settings.project_root,
-        minimum_free_bytes=settings.minimum_free_bytes,
-        estimated_write_bytes=video.stat().st_size * 4,
-    )
-    digest = sha256_file(video)
-    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    job_id = f"{stamp}-{_slug(video.stem)}-{digest[:8]}"
-    repository.create_layout(job_id)
-    job = Job(
-        id=job_id,
-        title=title or video.stem,
-        source_language=language,
-        source=SourceFile(path=str(video), sha256=digest, size_bytes=video.stat().st_size),
-    )
-    repository.save(job)
-    typer.echo(job_id)
-    typer.echo(str(repository.job_dir(job_id)))
+    job = initialize_job(video, language, title, repository, settings)
+    typer.echo(job.id)
+    typer.echo(str(repository.job_dir(job.id)))
 
 
 @app.command("list")

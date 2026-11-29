@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import mimetypes
 import re
 import secrets
 import socket
@@ -14,6 +15,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
+from linguadub.domain.job import Job
+from linguadub.job_service import initialize_job
 from linguadub.job_status import build_job_status
 from linguadub.orchestrator import Orchestrator
 from linguadub.repository import JobRepository
@@ -145,11 +148,24 @@ class LocalUIHandler(BaseHTTPRequestHandler):
                 raise PermissionError("valid session token required")
             self._html_response(render_ui_html(self.server.ui_state.token))
             return
+        media_match = re.fullmatch(
+            r"/api/jobs/([^/]+)/media/([A-Za-z0-9._-]+)", parsed.path
+        )
+        if media_match:
+            self._require_token_query_or_header(parsed.query)
+            job_id = self._job_id(media_match.group(1))
+            key = media_match.group(2)
+            job = self.server.ui_state.repository.load(job_id)
+            path = _registered_media_path(job, self.server.ui_state.repository, key)
+            self._file_response(path)
+            return
         self._require_token_header()
         if parsed.path == "/api/jobs":
             rows = []
             for row in self.server.ui_state.repository.list():
-                payload = dict(row)
+                payload = {
+                    key: row[key] for key in ("id", "title", "status", "updated_at")
+                }
                 payload["ui_action"] = self.server.ui_state.action(row["id"])
                 rows.append(payload)
             self._json_response({"jobs": rows})
@@ -160,6 +176,12 @@ class LocalUIHandler(BaseHTTPRequestHandler):
             job = self.server.ui_state.repository.load(job_id)
             payload = build_job_status(job, self.server.ui_state.repository)
             payload["artifacts"] = sorted(job.artifacts)
+            payload["source"] = {
+                "name": job.source_path.name,
+                "size_bytes": job.source.size_bytes,
+                "language": job.source_language,
+            }
+            payload["media"] = _job_media(job, self.server.ui_state.repository)
             payload["stages"] = {
                 name: record.model_dump(mode="json") for name, record in job.stages.items()
             }
@@ -185,6 +207,28 @@ class LocalUIHandler(BaseHTTPRequestHandler):
 
     def _handle_post(self) -> None:
         parsed = urlsplit(self.path)
+        if parsed.path == "/api/jobs":
+            payload = self._read_json()
+            video_path = payload.get("video_path")
+            language = payload.get("language")
+            title = payload.get("title")
+            if not isinstance(video_path, str) or not isinstance(language, str):
+                raise TypeError("video_path and language must be text")
+            if title is not None and not isinstance(title, str):
+                raise TypeError("title must be text or null")
+            repository = self.server.ui_state.repository
+            job = initialize_job(
+                Path(video_path),
+                language,
+                title,
+                repository,
+                repository.settings,
+            )
+            self._json_response(
+                {"status": "created", "job_id": job.id},
+                status=HTTPStatus.CREATED,
+            )
+            return
         match = re.fullmatch(r"/api/jobs/([^/]+)/(resume|cancel|review)", parsed.path)
         if not match:
             self._json_error(HTTPStatus.NOT_FOUND, "endpoint not found")
@@ -241,6 +285,13 @@ class LocalUIHandler(BaseHTTPRequestHandler):
         if not secrets.compare_digest(supplied, self.server.ui_state.token):
             raise PermissionError("valid session token required")
 
+    def _require_token_query_or_header(self, query: str) -> None:
+        supplied = self.headers.get("X-LinguaDub-Token", "")
+        if not supplied:
+            supplied = parse_qs(query).get("token", [""])[0]
+        if not secrets.compare_digest(supplied, self.server.ui_state.token):
+            raise PermissionError("valid session token required")
+
     def _require_local_origin(self) -> None:
         origin = self.headers.get("Origin")
         if not origin:
@@ -290,6 +341,100 @@ class LocalUIHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(content)))
         self.end_headers()
         self.wfile.write(content)
+
+    def _file_response(self, path: Path) -> None:
+        size = path.stat().st_size
+        start, end = 0, size - 1
+        partial = False
+        range_header = self.headers.get("Range")
+        if range_header:
+            start, end = _parse_byte_range(range_header, size)
+            partial = True
+        mime = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+        inline = mime.startswith(("audio/", "video/"))
+        self.send_response(HTTPStatus.PARTIAL_CONTENT if partial else HTTPStatus.OK)
+        self._security_headers(mime if inline else "application/octet-stream")
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header(
+            "Content-Disposition",
+            f'{"inline" if inline else "attachment"}; filename="{path.name}"',
+        )
+        if partial:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        self.send_header("Content-Length", str(end - start + 1))
+        self.end_headers()
+        with path.open("rb") as handle:
+            handle.seek(start)
+            remaining = end - start + 1
+            while remaining:
+                chunk = handle.read(min(64 * 1024, remaining))
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+                remaining -= len(chunk)
+
+
+def _registered_media_path(
+    job: Job,
+    repository: JobRepository,
+    key: str,
+) -> Path:
+    if key == "source":
+        path = job.source_path.expanduser().resolve()
+    else:
+        raw = job.artifacts.get(key)
+        if raw is None:
+            raise FileNotFoundError(f"artifact not registered: {key}")
+        path = Path(raw).expanduser().resolve()
+        root = repository.job_dir(job.id).resolve()
+        if path != root and root not in path.parents:
+            raise PermissionError("artifact path is outside the job directory")
+    if not path.is_file():
+        raise FileNotFoundError(f"media file not found: {key}")
+    return path
+
+
+def _job_media(job: Job, repository: JobRepository) -> list[dict[str, Any]]:
+    media: list[dict[str, Any]] = []
+    for key in ("source", *job.artifacts):
+        try:
+            path = _registered_media_path(job, repository, key)
+        except (FileNotFoundError, PermissionError):
+            continue
+        mime = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+        media.append(
+            {
+                "key": key,
+                "name": path.name,
+                "mime": mime,
+                "size_bytes": path.stat().st_size,
+                "previewable": mime.startswith(("audio/", "video/")),
+            }
+        )
+    return media
+
+
+def _parse_byte_range(value: str, size: int) -> tuple[int, int]:
+    if size <= 0 or not value.startswith("bytes=") or "," in value:
+        raise ValueError("invalid byte range")
+    raw_start, separator, raw_end = value[6:].partition("-")
+    if not separator:
+        raise ValueError("invalid byte range")
+    try:
+        if not raw_start:
+            suffix = int(raw_end)
+            if suffix <= 0:
+                raise ValueError("invalid byte range")
+            start = max(0, size - suffix)
+            end = size - 1
+        else:
+            start = int(raw_start)
+            end = int(raw_end) if raw_end else size - 1
+    except ValueError as exc:
+        raise ValueError("invalid byte range") from exc
+    if start < 0 or start >= size or end < start:
+        raise ValueError("invalid byte range")
+    return start, min(end, size - 1)
 
 
 def _resume_options(payload: dict[str, Any]) -> dict[str, Any]:
@@ -361,13 +506,14 @@ def render_ui_html(token: str) -> str:
     encoded_token = json.dumps(token)
     return f"""<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>LinguaDub 本地任务</title>
-<style>body{{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;max-width:1100px;margin:auto;padding:24px;background:#f4f6f9;color:#172033}}button,select,input{{font:inherit;padding:7px}}button{{cursor:pointer}}.card{{background:white;margin:14px 0;padding:18px;border-radius:12px;box-shadow:0 2px 10px #0001}}.row{{display:flex;gap:10px;flex-wrap:wrap;align-items:center}}.muted{{color:#64748b}}.error{{color:#b91c1c;white-space:pre-wrap}}pre{{white-space:pre-wrap;overflow-wrap:anywhere}}table{{width:100%;border-collapse:collapse}}td,th{{text-align:left;padding:7px;border-bottom:1px solid #ddd}}a{{color:#155eef}}</style></head>
-<body><h1>LinguaDub 本地任务</h1><p class="muted">数据只从本机任务目录读取。模型阶段串行执行。</p><div id="message" class="error"></div><div id="jobs"></div><div id="detail"></div>
+<style>body{{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;max-width:1100px;margin:auto;padding:24px;background:#f4f6f9;color:#172033}}button,select,input{{font:inherit;padding:7px}}button{{cursor:pointer}}.card{{background:white;margin:14px 0;padding:18px;border-radius:12px;box-shadow:0 2px 10px #0001}}.row{{display:flex;gap:10px;flex-wrap:wrap;align-items:center}}.muted{{color:#64748b}}.error{{color:#b91c1c;white-space:pre-wrap}}pre{{white-space:pre-wrap;overflow-wrap:anywhere}}table{{width:100%;border-collapse:collapse}}td,th{{text-align:left;padding:7px;border-bottom:1px solid #ddd}}a{{color:#155eef}}video,audio{{width:min(100%,760px);display:block;margin:8px 0}}</style></head>
+<body><h1>LinguaDub 本地任务</h1><p class="muted">数据只从本机任务目录读取。模型阶段串行执行。</p><div id="message" class="error"></div><div class="card"><h2>新建任务</h2><div class="row"><label>视频绝对路径 <input id="new-video" size="48" placeholder="/Users/.../video.mp4"></label><label>语言 <select id="new-language"><option value="en">英语</option><option value="ja">日语</option></select></label><label>标题 <input id="new-title" placeholder="可选"></label><button onclick="createJob()">创建</button></div><p class="muted">不上传或复制源视频，只记录路径、大小和 SHA-256。</p></div><div id="jobs"></div><div id="detail"></div>
 <script>const token={encoded_token};history.replaceState(null,'','/');const headers={{'X-LinguaDub-Token':token}};
 function esc(v){{return String(v??'').replace(/[&<>"']/g,c=>({{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}}[c]));}}
 async function api(path,options={{}}){{options.headers={{...headers,...(options.headers||{{}})}};const response=await fetch(path,options);const data=await response.json();if(!response.ok)throw new Error(data.error||`HTTP ${{response.status}}`);return data;}}
 async function loadJobs(){{try{{const data=await api('/api/jobs');document.getElementById('jobs').innerHTML=`<div class="card"><h2>任务</h2><table><thead><tr><th>标题</th><th>状态</th><th>更新时间</th></tr></thead><tbody>${{data.jobs.map(job=>`<tr><td><a href="#" onclick="showJob('${{encodeURIComponent(job.id)}}');return false">${{esc(job.title)}}</a><br><small>${{esc(job.id)}}</small></td><td>${{esc(job.status)}}${{job.ui_action?` / ${{esc(job.ui_action.status)}}`:''}}</td><td>${{esc(job.updated_at)}}</td></tr>`).join('')}}</tbody></table></div>`;}}catch(error){{showError(error);}}}}
-async function showJob(id){{try{{const job=await api(`/api/jobs/${{id}}`);const stages=Object.entries(job.stages).map(([name,value])=>`<li>${{esc(name)}}：${{esc(value.status)}} ${{value.elapsed_seconds??''}}s</li>`).join('');document.getElementById('detail').innerHTML=`<div class="card"><h2>${{esc(job.title)}}</h2><p>状态：<strong>${{esc(job.status)}}</strong>；当前阶段：${{esc(job.active_stage||'—')}}</p><p>任务目录：${{(job.job_size_bytes/1048576).toFixed(1)}} MiB；内存空闲：${{job.resources.memory_free_percent??'—'}}%；swap：${{job.resources.swap_used_bytes==null?'—':(job.resources.swap_used_bytes/1073741824).toFixed(2)+' GiB'}}</p><div class="row"><label>TTS <select id="tts"><option>system</option><option>qwen</option></select></label><label>翻译 <select id="translation"><option>manual</option><option>local-openai</option></select></label><label>音色 <input id="voice" value="Tingting"></label><label>语速 <input id="rate" type="number" min="80" max="300" value="160"></label><button onclick="resumeJob('${{id}}')">继续</button><button onclick="cancelJob('${{id}}')">取消</button></div><h3>人工审校</h3><div class="row"><button onclick="downloadReview('${{id}}','transcript')">下载转写 TSV</button><button onclick="downloadReview('${{id}}','translation')">下载翻译 TSV</button><label>导入阶段 <select id="review-stage"><option>transcript</option><option>translation</option></select></label><input id="review-file" type="file" accept=".tsv,text/tab-separated-values"><button onclick="importReview('${{id}}')">导入审校 TSV</button></div><h3>阶段</h3><ul>${{stages||'<li>尚无阶段记录</li>'}}</ul><p>产物：${{job.artifacts.map(esc).join('、')||'无'}}</p><p class="error">${{esc(job.ui_action?.error||'')}}</p></div>`;}}catch(error){{showError(error);}}}}
+async function showJob(id){{try{{const job=await api(`/api/jobs/${{id}}`);const stages=Object.entries(job.stages).map(([name,value])=>`<li>${{esc(name)}}：${{esc(value.status)}} ${{value.elapsed_seconds??''}}s</li>`).join('');const media=job.media.map(item=>{{const url=`/api/jobs/${{id}}/media/${{encodeURIComponent(item.key)}}?token=${{encodeURIComponent(token)}}`;if(item.previewable&&item.mime.startsWith('video/'))return `<div><strong>${{esc(item.key)}}</strong><video controls preload="metadata" src="${{url}}"></video></div>`;if(item.previewable&&item.mime.startsWith('audio/'))return `<div><strong>${{esc(item.key)}}</strong><audio controls preload="metadata" src="${{url}}"></audio></div>`;return `<p><a href="${{url}}">下载 ${{esc(item.key)}} · ${{esc(item.name)}}</a></p>`;}}).join('');document.getElementById('detail').innerHTML=`<div class="card"><h2>${{esc(job.title)}}</h2><p>状态：<strong>${{esc(job.status)}}</strong>；当前阶段：${{esc(job.active_stage||'—')}}</p><p>源文件：${{esc(job.source.name)}}；语言：${{esc(job.source.language)}}；大小：${{(job.source.size_bytes/1048576).toFixed(1)}} MiB</p><p>任务目录：${{(job.job_size_bytes/1048576).toFixed(1)}} MiB；内存空闲：${{job.resources.memory_free_percent??'—'}}%；swap：${{job.resources.swap_used_bytes==null?'—':(job.resources.swap_used_bytes/1073741824).toFixed(2)+' GiB'}}</p><div class="row"><label>TTS <select id="tts"><option>system</option><option>qwen</option></select></label><label>翻译 <select id="translation"><option>manual</option><option>local-openai</option></select></label><label>音色 <input id="voice" value="Tingting"></label><label>语速 <input id="rate" type="number" min="80" max="300" value="160"></label><button onclick="resumeJob('${{id}}')">继续</button><button onclick="cancelJob('${{id}}')">取消</button></div><h3>人工审校</h3><div class="row"><button onclick="downloadReview('${{id}}','transcript')">下载转写 TSV</button><button onclick="downloadReview('${{id}}','translation')">下载翻译 TSV</button><label>导入阶段 <select id="review-stage"><option>transcript</option><option>translation</option></select></label><input id="review-file" type="file" accept=".tsv,text/tab-separated-values"><button onclick="importReview('${{id}}')">导入审校 TSV</button></div><h3>媒体与产物</h3>${{media||'<p>暂无可用媒体</p>'}}<h3>阶段</h3><ul>${{stages||'<li>尚无阶段记录</li>'}}</ul><p>产物键：${{job.artifacts.map(esc).join('、')||'无'}}</p><p class="error">${{esc(job.ui_action?.error||'')}}</p></div>`;}}catch(error){{showError(error);}}}}
+async function createJob(){{try{{const payload={{video_path:document.getElementById('new-video').value,language:document.getElementById('new-language').value,title:document.getElementById('new-title').value||null}};const result=await api('/api/jobs',{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify(payload)}});await loadJobs();await showJob(encodeURIComponent(result.job_id));}}catch(error){{showError(error);}}}}
 async function resumeJob(id){{try{{await api(`/api/jobs/${{id}}/resume`,{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify({{backend:document.getElementById('tts').value,translation_backend:document.getElementById('translation').value,voice:document.getElementById('voice').value,rate:Number(document.getElementById('rate').value)}})}});setTimeout(()=>showJob(id),500);}}catch(error){{showError(error);}}}}
 async function cancelJob(id){{try{{await api(`/api/jobs/${{id}}/cancel`,{{method:'POST',headers:{{'Content-Type':'application/json'}},body:'{{}}'}});await showJob(id);}}catch(error){{showError(error);}}}}
 async function downloadReview(id,stage){{try{{const response=await fetch(`/api/jobs/${{id}}/review/${{stage}}`,{{headers}});if(!response.ok)throw new Error((await response.json()).error);const blob=await response.blob();const link=document.createElement('a');link.href=URL.createObjectURL(blob);link.download=`${{stage}}-review.tsv`;link.click();URL.revokeObjectURL(link.href);}}catch(error){{showError(error);}}}}

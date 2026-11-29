@@ -4,7 +4,7 @@ LinguaDub 是面向 Apple Silicon 的本地视频转写、翻译和中文配音�
 
 ## v0.1 Demo 状态
 
-初版 Demo 已完成。英语和日语均已在 MacBook Air M1 8GB 上跑通转写、人工审校翻译、跨语言中文音色合成、CER 门控、时间轴对齐、字幕封装和 QC，最终任务状态为 `qc_passed`。当前 104 项自动化测试通过。
+初版 Demo 已完成。英语和日语均已在 MacBook Air M1 8GB 上跑通转写、人工审校翻译、跨语言中文音色合成、CER 门控、时间轴对齐、字幕封装和 QC，最终任务状态为 `qc_passed`。当前 115 项自动化测试通过。
 
 源码仓库只保存代码、测试和脱敏后的实测报告。视频、音频、模型、任务目录、评分私钥、数据库以及包含本机绝对路径的请求和日志均由 `.gitignore` 排除。换机开发步骤见 [`docs/DEVELOPMENT_HANDOFF.md`](docs/DEVELOPMENT_HANDOFF.md)。
 
@@ -72,7 +72,7 @@ uv run linguadub translation-eval-score translation-evaluation \
   --scorecard evaluator-1.tsv --scorecard evaluator-2.tsv --scorecard evaluator-3.tsv
 ```
 
-`linguadub ui` 默认只监听 `127.0.0.1:8765`，启动时生成随机会话令牌并自动打开浏览器。界面可以查看任务、资源、阶段和产物，串行继续或取消任务，以及下载/导入转写和翻译审校 TSV。它拒绝 `0.0.0.0`、局域网地址和外部 Origin；模型与媒体仍由现有本地工作流执行。无图形环境可使用 `uv run linguadub ui --no-open`。
+`linguadub ui` 默认只监听 `127.0.0.1:8765`，启动时生成随机会话令牌并自动打开浏览器。界面可通过本机绝对路径创建英/日语任务，不复制源视频；可以查看任务、资源、阶段和产物，串行继续或取消，下载/导入审校 TSV，并预览已登记的音视频或下载其他产物。媒体支持 HTTP Range，但只允许源文件和任务目录内登记产物，拒绝任意路径及目录穿越。界面拒绝 `0.0.0.0`、局域网地址和外部 Origin；模型与媒体仍由现有本地工作流执行。无图形环境可使用 `uv run linguadub ui --no-open`。
 
 翻译评测包使用 1～5 分分别评价语义准确度、中文自然度、字幕简洁度和可配音性，并记录漏译、增译、数字、专有名词、语气、术语和长度问题。每条试验包含源语音及 A/B 中文音频，日语同时提供假名；音频统一为 24kHz 单声道、-20 LUFS。公开包只包含随机化后的 A/B，候选名称只保存在评测目录外层的 `private_key.json`；至少三名评价者完成全部试验后才给出候选准入结果。该结果只用于模型选型，不能自动批准任务译文。
 
