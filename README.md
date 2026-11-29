@@ -8,6 +8,8 @@ LinguaDub 是面向 Apple Silicon 的本地视频转写、翻译和中文配音�
 
 源码仓库只保存代码、测试和脱敏后的实测报告。视频、音频、模型、任务目录、评分私钥、数据库以及包含本机绝对路径的请求和日志均由 `.gitignore` 排除。换机开发步骤见 [`docs/DEVELOPMENT_HANDOFF.md`](docs/DEVELOPMENT_HANDOFF.md)。
 
+本地界面完整操作说明见 [`docs/LOCAL_UI_GUIDE.md`](docs/LOCAL_UI_GUIDE.md)。
+
 ## 当前进度
 
 - 项目骨架、任务状态机和 SQLite 索引
