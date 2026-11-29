@@ -14,6 +14,7 @@ from linguadub.doctor import diagnose, format_diagnosis
 from linguadub.domain.job import Job, JobStatus, SourceFile
 from linguadub.files import sha256_file
 from linguadub.job_status import build_job_status, format_job_status
+from linguadub.local_ui import serve_ui
 from linguadub.orchestrator import Orchestrator
 from linguadub.process import ProcessCancelled
 from linguadub.quality_control import quality_control
@@ -128,6 +129,17 @@ def status(
         typer.echo(json.dumps(payload, ensure_ascii=False, indent=2))
     else:
         typer.echo(format_job_status(payload))
+
+
+@app.command()
+def ui(
+    host: Annotated[str, typer.Option(help="只允许本机回环地址")] = "127.0.0.1",
+    port: Annotated[int, typer.Option(min=0, max=65535)] = 8765,
+    no_open: Annotated[bool, typer.Option("--no-open", help="不自动打开浏览器")] = False,
+) -> None:
+    """启动仅限本机访问的任务看板、串行控制和审校入口。"""
+    settings = Settings.from_env()
+    serve_ui(settings, host=host, port=port, open_browser=not no_open)
 
 
 @app.command()

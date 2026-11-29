@@ -4,7 +4,7 @@ LinguaDub 是面向 Apple Silicon 的本地视频转写、翻译和中文配音�
 
 ## v0.1 Demo 状态
 
-初版 Demo 已完成。英语和日语均已在 MacBook Air M1 8GB 上跑通转写、人工审校翻译、跨语言中文音色合成、CER 门控、时间轴对齐、字幕封装和 QC，最终任务状态为 `qc_passed`。当前 98 项自动化测试通过。
+初版 Demo 已完成。英语和日语均已在 MacBook Air M1 8GB 上跑通转写、人工审校翻译、跨语言中文音色合成、CER 门控、时间轴对齐、字幕封装和 QC，最终任务状态为 `qc_passed`。当前 104 项自动化测试通过。
 
 源码仓库只保存代码、测试和脱敏后的实测报告。视频、音频、模型、任务目录、评分私钥、数据库以及包含本机绝对路径的请求和日志均由 `.gitignore` 排除。换机开发步骤见 [`docs/DEVELOPMENT_HANDOFF.md`](docs/DEVELOPMENT_HANDOFF.md)。
 
@@ -28,6 +28,7 @@ LinguaDub 是面向 Apple Silicon 的本地视频转写、翻译和中文配音�
 - `resume`、`run --until`、`rerun --stage`、`clean --generated-only`
 - JSON/Markdown 统一任务报告
 - `status` 运行中阶段、分块进度、目录增长、内存、swap 和磁盘查询
+- `ui` 仅限本机访问的任务看板、串行继续/取消及审校 TSV 导入导出
 - `voice-eval-create` / `voice-eval-score` 离线匿名 A/B 盲评、响度对齐和独立解盲
 - `translation-eval-create` / `translation-eval-score` 离线匿名翻译 A/B 评测、双语分项汇总和至少三人准入门
 - 盲评 v2 五分锚点、设备/置信度/伪影记录、逐句最低分和评价者一致性检查
@@ -63,12 +64,15 @@ uv run linguadub render <job-id>
 uv run linguadub qc <job-id>
 uv run linguadub report <job-id>
 uv run linguadub status <job-id>
+uv run linguadub ui
 uv run linguadub voice-eval-create spec.json evaluation-dir
 uv run linguadub voice-eval-score evaluation-dir --scorecard evaluator-1.tsv
 uv run linguadub translation-eval-create translation-spec.json translation-evaluation
 uv run linguadub translation-eval-score translation-evaluation \
   --scorecard evaluator-1.tsv --scorecard evaluator-2.tsv --scorecard evaluator-3.tsv
 ```
+
+`linguadub ui` 默认只监听 `127.0.0.1:8765`，启动时生成随机会话令牌并自动打开浏览器。界面可以查看任务、资源、阶段和产物，串行继续或取消任务，以及下载/导入转写和翻译审校 TSV。它拒绝 `0.0.0.0`、局域网地址和外部 Origin；模型与媒体仍由现有本地工作流执行。无图形环境可使用 `uv run linguadub ui --no-open`。
 
 翻译评测包使用 1～5 分分别评价语义准确度、中文自然度、字幕简洁度和可配音性，并记录漏译、增译、数字、专有名词、语气、术语和长度问题。每条试验包含源语音及 A/B 中文音频，日语同时提供假名；音频统一为 24kHz 单声道、-20 LUFS。公开包只包含随机化后的 A/B，候选名称只保存在评测目录外层的 `private_key.json`；至少三名评价者完成全部试验后才给出候选准入结果。该结果只用于模型选型，不能自动批准任务译文。
 

@@ -13,7 +13,8 @@ LinguaDub v0.1 初版 Demo 已完成，适合在另一台 Apple Silicon Mac 上�
 - 按句段说话人路由授权参考音，分说话人串行分批与独立回退；
 - 软字幕、硬字幕、响度、真峰值、时长和五点抽帧 QC；
 - 任务取消、恢复、分块检查点、磁盘与内存保护；
-- 98 项测试和 Ruff 静态检查。
+- 104 项测试和 Ruff 静态检查；
+- 仅回环监听、令牌保护的本地任务看板和审校入口。
 
 未完成但不阻塞初版：
 
@@ -70,7 +71,10 @@ uv run linguadub init /absolute/path/to/authorized-video.mp4 --language en
 uv run linguadub probe <job-id>
 uv run linguadub extract <job-id>
 uv run linguadub transcribe <job-id>
+uv run linguadub ui
 ```
+
+本地 UI 默认监听 `127.0.0.1:8765`，不允许绑定 `0.0.0.0` 或局域网地址。所有 API 要求随机会话令牌，写操作额外校验本地 Origin；后台执行器固定为单 worker，符合 M1 8GB 串行模型策略。不要通过反向代理、端口映射或公网隧道暴露该界面。
 
 转写和翻译必须通过 `export-review` / `import-review` 明确确认。音色参考只能使用本人、明确授权、许可材料或合成材料。不得把私人视频、音色、`jobs/`、`local-data/`、评分私钥或模型上传到 GitHub。
 
