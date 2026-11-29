@@ -1,11 +1,13 @@
 import csv
 import json
+import wave
 from pathlib import Path
 
 import pytest
 
 from linguadub.translation_evaluation import (
     SCORE_FIELDS,
+    _duration_ms,
     create_translation_evaluation,
     score_translation_evaluation,
     write_translation_evaluation_report,
@@ -13,6 +15,21 @@ from linguadub.translation_evaluation import (
 
 
 def _spec(tmp_path: Path) -> Path:
+    source_en = tmp_path / "source-en.wav"
+    source_ja = tmp_path / "source-ja.wav"
+    local_en = tmp_path / "local-en.wav"
+    local_ja = tmp_path / "local-ja.wav"
+    baseline_en = tmp_path / "baseline-en.wav"
+    baseline_ja = tmp_path / "baseline-ja.wav"
+    for path in (
+        source_en,
+        source_ja,
+        local_en,
+        local_ja,
+        baseline_en,
+        baseline_ja,
+    ):
+        path.write_bytes(path.name.encode())
     spec = {
         "authorization": "synthetic",
         "material_note": "合成双语测试文本",
@@ -21,9 +38,16 @@ def _spec(tmp_path: Path) -> Path:
                 "id": "en-001",
                 "source_language": "en",
                 "source_text": "The meeting starts now.",
+                "source_audio": str(source_en),
                 "candidates": {
-                    "local-model": "会议现在开始。",
-                    "baseline": "现在会议开始。",
+                    "local-model": {
+                        "text": "会议现在开始。",
+                        "audio": str(local_en),
+                    },
+                    "baseline": {
+                        "text": "现在会议开始。",
+                        "audio": str(baseline_en),
+                    },
                 },
             },
             {
@@ -31,9 +55,16 @@ def _spec(tmp_path: Path) -> Path:
                 "source_language": "ja",
                 "source_text": "今日はいい天気です。",
                 "source_kana": "きょうはいいてんきです。",
+                "source_audio": str(source_ja),
                 "candidates": {
-                    "local-model": "今天天气很好。",
-                    "baseline": "今日是好天气。",
+                    "local-model": {
+                        "text": "今天天气很好。",
+                        "audio": str(local_ja),
+                    },
+                    "baseline": {
+                        "text": "今日是好天气。",
+                        "audio": str(baseline_ja),
+                    },
                 },
             },
         ],
@@ -55,8 +86,13 @@ def test_create_blind_translation_package(tmp_path: Path) -> None:
     assert "local-model" in key_path.read_text(encoding="utf-8")
     assert scorecard_path.is_file()
     assert "きょうはいいてんきです" in manifest_text
+    manifest = json.loads(manifest_text)
+    assert manifest["trials"][0]["source_audio"].startswith("audio/")
+    assert manifest["trials"][0]["candidates"][0]["audio"].startswith("audio/")
+    assert (output / "package" / manifest["trials"][0]["source_audio"]).is_file()
     html = (output / "package/evaluate.html").read_text(encoding="utf-8")
     assert "校验并下载评分表" in html
+    assert "<audio controls" in html
     assert "join('\\n')" in html
     assert "local-model" not in html
     assert "private_key.json" in (output / "package/INSTRUCTIONS.txt").read_text()
@@ -80,6 +116,17 @@ def test_material_note_cannot_reveal_candidate_name(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="must not reveal candidate names"):
         create_translation_evaluation(path, tmp_path / "evaluation")
+
+
+def test_duration_reads_normalized_wav_frames(tmp_path: Path) -> None:
+    audio = tmp_path / "one-second.wav"
+    with wave.open(str(audio), "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(24000)
+        handle.writeframes(b"\0\0" * 24000)
+
+    assert _duration_ms(audio) == 1000
 
 
 def _completed_scorecard(

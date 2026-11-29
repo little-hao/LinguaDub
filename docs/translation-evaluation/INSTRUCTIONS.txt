@@ -1,0 +1,7 @@
+LinguaDub 匿名翻译评价 v1
+
+1. 先播放源语音，再阅读原文；日语试验同时提供假名。
+2. 不猜测 A/B 的模型来源，不查看 private_key.json。
+3. 分别播放 A/B 中文音频，并评价语义准确度、中文自然度、字幕简洁度和可配音性，均为 1～5 分。
+4. 缺陷标签可选 omission、addition、mistranslation、number、proper_noun、tone、grammar、terminology、too_long、too_short、other 或 none。
+5. 所有试验必须完成；评价结果只用于模型选型，不会自动批准具体任务译文。

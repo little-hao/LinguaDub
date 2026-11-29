@@ -6,13 +6,15 @@ import json
 import random
 import re
 import secrets
+import wave
 from collections import Counter, defaultdict
 from datetime import UTC, datetime
 from pathlib import Path
 from statistics import mean
 from typing import Any
 
-from linguadub.files import atomic_write_json
+from linguadub.files import atomic_write_json, sha256_file
+from linguadub.voice_evaluation import _prepare_audio
 
 AUTHORIZATIONS = {"self", "explicit", "licensed", "synthetic"}
 METRICS = ("adequacy", "naturalness", "concision", "dubbability")
@@ -105,6 +107,10 @@ def _read_spec(path: Path) -> dict[str, Any]:
             raise ValueError(f"trial {trial_id} source_language must be en or ja")
         if not str(trial.get("source_text", "")).strip():
             raise ValueError(f"trial {trial_id} source_text is empty")
+        source_audio = Path(str(trial.get("source_audio", ""))).expanduser().resolve()
+        if not source_audio.is_file():
+            raise FileNotFoundError(f"trial {trial_id} source_audio not found: {source_audio}")
+        trial["source_audio"] = str(source_audio)
         if language == "ja" and not re.search(
             r"[\u3040-\u30ff]", str(trial.get("source_kana", ""))
         ):
@@ -112,9 +118,19 @@ def _read_spec(path: Path) -> dict[str, Any]:
         candidates = trial.get("candidates")
         if not isinstance(candidates, dict) or len(candidates) != 2:
             raise ValueError(f"trial {trial_id} must contain exactly two candidates")
-        for backend, text in candidates.items():
-            if not str(backend).strip() or not str(text).strip():
-                raise ValueError(f"trial {trial_id} candidate names and text must be non-empty")
+        for backend, candidate in candidates.items():
+            if not str(backend).strip() or not isinstance(candidate, dict):
+                raise ValueError(f"trial {trial_id} candidates must contain named objects")
+            text = str(candidate.get("text", "")).strip()
+            audio = Path(str(candidate.get("audio", ""))).expanduser().resolve()
+            if not text:
+                raise ValueError(f"trial {trial_id} candidate text must be non-empty")
+            if not audio.is_file():
+                raise FileNotFoundError(
+                    f"trial {trial_id} candidate audio not found: {audio}"
+                )
+            candidate["text"] = text
+            candidate["audio"] = str(audio)
             candidate_names.add(str(backend).strip())
     material_note = str(data.get("material_note", ""))
     leaked = [
@@ -132,24 +148,53 @@ def create_translation_evaluation(
     output_dir: Path,
     *,
     seed: int | None = None,
+    ffmpeg: str | None = None,
 ) -> tuple[Path, Path, Path]:
     spec = _read_spec(spec_path)
     output_dir = output_dir.expanduser().resolve()
     if output_dir.exists() and any(output_dir.iterdir()):
         raise RuntimeError(f"evaluation directory is not empty: {output_dir}")
     package_dir = output_dir / "package"
-    package_dir.mkdir(parents=True, exist_ok=True)
+    audio_dir = package_dir / "audio"
+    audio_dir.mkdir(parents=True, exist_ok=True)
     actual_seed = seed if seed is not None else secrets.randbits(64)
     rng = random.Random(actual_seed)
     public_trials: list[dict[str, Any]] = []
     private_trials: dict[str, dict[str, str]] = {}
-    for trial in spec["trials"]:
+    for index, trial in enumerate(spec["trials"], start=1):
+        source_target = audio_dir / f"trial-{index:03d}-source.wav"
+        _prepare_audio(
+            Path(trial["source_audio"]),
+            source_target,
+            ffmpeg=ffmpeg,
+            log_path=output_dir / "normalization" / f"trial-{index:03d}-source.log",
+        )
+        source_duration_ms = _duration_ms(source_target) if ffmpeg else None
         candidate_items = list(trial["candidates"].items())
         rng.shuffle(candidate_items)
         public_candidates: list[dict[str, str]] = []
         private_labels: dict[str, str] = {}
-        for label, (backend, text) in zip(("A", "B"), candidate_items, strict=True):
-            public_candidates.append({"label": label, "text": str(text)})
+        for label, (backend, candidate) in zip(("A", "B"), candidate_items, strict=True):
+            candidate_target = audio_dir / f"trial-{index:03d}-{label}.wav"
+            _prepare_audio(
+                Path(candidate["audio"]),
+                candidate_target,
+                ffmpeg=ffmpeg,
+                log_path=output_dir / "normalization" / f"trial-{index:03d}-{label}.log",
+            )
+            candidate_duration_ms = _duration_ms(candidate_target) if ffmpeg else None
+            public_candidates.append(
+                {
+                    "label": label,
+                    "text": str(candidate["text"]),
+                    "audio": f"audio/{candidate_target.name}",
+                    "sha256": sha256_file(candidate_target),
+                    "duration_ms": candidate_duration_ms,
+                    "duration_ratio": round(candidate_duration_ms / source_duration_ms, 4)
+                    if source_duration_ms and candidate_duration_ms
+                    else None,
+                }
+            )
             private_labels[label] = str(backend)
         public_trials.append(
             {
@@ -157,6 +202,9 @@ def create_translation_evaluation(
                 "source_language": str(trial["source_language"]),
                 "source_text": str(trial["source_text"]),
                 "source_kana": trial.get("source_kana"),
+                "source_audio": f"audio/{source_target.name}",
+                "source_audio_sha256": sha256_file(source_target),
+                "source_duration_ms": source_duration_ms,
                 "candidates": public_candidates,
             }
         )
@@ -172,6 +220,13 @@ def create_translation_evaluation(
         "languages": sorted({trial["source_language"] for trial in public_trials}),
         "rubric": RUBRIC,
         "allowed_defect_tags": sorted(DEFECT_TAGS),
+        "audio_normalization": {
+            "enabled": ffmpeg is not None,
+            "sample_rate_hz": 24000 if ffmpeg is not None else None,
+            "channels": 1 if ffmpeg is not None else None,
+            "integrated_lufs": -20.0 if ffmpeg is not None else None,
+            "true_peak_dbfs": -2.0 if ffmpeg is not None else None,
+        },
         "trials": public_trials,
     }
     key = {
@@ -199,12 +254,22 @@ def create_translation_evaluation(
     return manifest_path, key_path, scorecard_path
 
 
+def _duration_ms(path: Path) -> int | None:
+    if path.suffix.lower() != ".wav":
+        return None
+    try:
+        with wave.open(str(path), "rb") as audio:
+            return round(audio.getnframes() / audio.getframerate() * 1000)
+    except (wave.Error, OSError) as exc:
+        raise RuntimeError(f"unable to measure evaluation WAV duration: {path}") from exc
+
+
 def _instructions_text() -> str:
     return """LinguaDub 匿名翻译评价 v1
 
-1. 必须理解对应的英语或日语原文；日语试验同时提供假名。
+1. 先播放源语音，再阅读原文；日语试验同时提供假名。
 2. 不猜测 A/B 的模型来源，不查看 private_key.json。
-3. 分别评价语义准确度、中文自然度、字幕简洁度和可配音性，均为 1～5 分。
+3. 分别播放 A/B 中文音频，并评价语义准确度、中文自然度、字幕简洁度和可配音性，均为 1～5 分。
 4. 缺陷标签可选 omission、addition、mistranslation、number、proper_noun、tone、grammar、terminology、too_long、too_short、other 或 none。
 5. 所有试验必须完成；评价结果只用于模型选型，不会自动批准具体任务译文。
 """
@@ -224,7 +289,7 @@ def _render_html(manifest: dict[str, Any]) -> str:
 <title>LinguaDub 匿名翻译评价</title><style>
 body{{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;max-width:1050px;margin:auto;padding:24px;color:#172033;background:#f4f6f9}}
 .card{{background:white;border-radius:12px;padding:20px;margin:18px 0;box-shadow:0 2px 10px #0001}} .source{{font-size:18px;white-space:pre-wrap}}
-.candidate{{border-left:4px solid #64748b;padding:8px 14px;margin:14px 0;background:#f8fafc}} label{{display:inline-block;margin:5px 10px 5px 0}}
+.candidate{{border-left:4px solid #64748b;padding:8px 14px;margin:14px 0;background:#f8fafc}} label{{display:inline-block;margin:5px 10px 5px 0}} audio{{width:min(100%,560px)}}
 select,input,textarea{{font-size:15px;padding:5px}} textarea{{width:95%;min-height:55px}} button{{padding:10px 18px;font-size:16px}}
 .error{{color:#b91c1c}} code{{word-break:break-all}}
 </style></head><body><h1>LinguaDub 匿名翻译评价</h1>
@@ -234,12 +299,13 @@ select,input,textarea{{font-size:15px;padding:5px}} textarea{{width:95%;min-heig
 <script>const manifest={manifest_json}; const fields={fields_json};
 const metrics=['adequacy','naturalness','concision','dubbability']; const root=document.getElementById('trials');
 for(const trial of manifest.trials){{const card=document.createElement('section');card.className='card';card.dataset.id=trial.id;
-let source=`<h2>${{trial.id}} · ${{trial.source_language}}</h2><div class="source">${{escapeHtml(trial.source_text)}}</div>`;
+let source=`<h2>${{trial.id}} · ${{trial.source_language}}</h2><div class="source">${{escapeHtml(trial.source_text)}}</div><p><strong>源语音</strong></p><audio controls preload="metadata" src="${{trial.source_audio}}"></audio><p>源时长：${{formatDuration(trial.source_duration_ms)}}</p>`;
 if(trial.source_kana)source+=`<p>假名：${{escapeHtml(trial.source_kana)}}</p>`; let candidates='';
 for(const candidate of trial.candidates){{let scores='';for(const metric of metrics)scores+=`<label>${{metric}} <select data-field="${{metric}}_${{candidate.label}}"><option value="">—</option>${{[1,2,3,4,5].map(v=>`<option>${{v}}</option>`).join('')}}</select></label>`;
-candidates+=`<div class="candidate"><h3>候选 ${{candidate.label}}</h3><p>${{escapeHtml(candidate.text)}}</p>${{scores}}<p><label>缺陷 <input data-field="defects_${{candidate.label}}" placeholder="none"></label></p></div>`;}}
+candidates+=`<div class="candidate"><h3>候选 ${{candidate.label}}</h3><p>${{escapeHtml(candidate.text)}}</p><audio controls preload="metadata" src="${{candidate.audio}}"></audio><p>时长：${{formatDuration(candidate.duration_ms)}}；相对源语音倍率：${{candidate.duration_ratio??'—'}}</p>${{scores}}<p><label>缺陷 <input data-field="defects_${{candidate.label}}" placeholder="none"></label></p></div>`;}}
 card.innerHTML=source+candidates+`<p><label>偏好 <select data-field="preference"><option value="">—</option><option>A</option><option>B</option><option>tie</option></select></label><label>信心 <select data-field="confidence"><option value="">—</option><option>1</option><option>2</option><option>3</option></select></label></p><label>备注<textarea data-field="comments"></textarea></label>`;root.appendChild(card);}}
 function escapeHtml(value){{return value.replace(/[&<>"']/g,c=>({{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}}[c]));}}
+function formatDuration(value){{return value==null?'—':`${{(value/1000).toFixed(2)}} 秒`;}}
 document.getElementById('download').onclick=()=>{{const evaluator=document.getElementById('evaluator').value.trim();const error=document.getElementById('error');if(!evaluator){{error.textContent='请填写评价者 ID';return;}}const rows=[];
 for(const card of document.querySelectorAll('[data-id]')){{const row={{evaluator_id:evaluator,trial_id:card.dataset.id}};for(const input of card.querySelectorAll('[data-field]'))row[input.dataset.field]=input.value.trim();for(const metric of metrics)for(const label of ['A','B'])if(!row[`${{metric}}_${{label}}`]){{error.textContent=`${{card.dataset.id}} 的评分未完成`;return;}}if(!['A','B','tie'].includes(row.preference)||!['1','2','3'].includes(row.confidence)){{error.textContent=`${{card.dataset.id}} 的偏好或信心未完成`;return;}}rows.push(row);}}
 const quote=v=>`"${{String(v??'').replaceAll('"','""')}}"`;const tsv='\\ufeff'+fields.join('\\t')+'\\n'+rows.map(row=>fields.map(f=>quote(row[f])).join('\\t')).join('\\n')+'\\n';const blob=new Blob([tsv],{{type:'text/tab-separated-values;charset=utf-8'}});const link=document.createElement('a');link.href=URL.createObjectURL(blob);link.download=`translation-score-${{evaluator}}.tsv`;link.click();URL.revokeObjectURL(link.href);error.textContent='';}};

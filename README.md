@@ -4,7 +4,7 @@ LinguaDub 是面向 Apple Silicon 的本地视频转写、翻译和中文配音�
 
 ## v0.1 Demo 状态
 
-初版 Demo 已完成。英语和日语均已在 MacBook Air M1 8GB 上跑通转写、人工审校翻译、跨语言中文音色合成、CER 门控、时间轴对齐、字幕封装和 QC，最终任务状态为 `qc_passed`。当前 94 项自动化测试通过。
+初版 Demo 已完成。英语和日语均已在 MacBook Air M1 8GB 上跑通转写、人工审校翻译、跨语言中文音色合成、CER 门控、时间轴对齐、字幕封装和 QC，最终任务状态为 `qc_passed`。当前 95 项自动化测试通过。
 
 源码仓库只保存代码、测试和脱敏后的实测报告。视频、音频、模型、任务目录、评分私钥、数据库以及包含本机绝对路径的请求和日志均由 `.gitignore` 排除。换机开发步骤见 [`docs/DEVELOPMENT_HANDOFF.md`](docs/DEVELOPMENT_HANDOFF.md)。
 
@@ -70,7 +70,9 @@ uv run linguadub translation-eval-score translation-evaluation \
   --scorecard evaluator-1.tsv --scorecard evaluator-2.tsv --scorecard evaluator-3.tsv
 ```
 
-翻译评测包使用 1～5 分分别评价语义准确度、中文自然度、字幕简洁度和可配音性，并记录漏译、增译、数字、专有名词、语气、术语和长度问题。日语试验必须同时提供假名。公开包只包含随机化后的 A/B，候选名称只保存在评测目录外层的 `private_key.json`；至少三名评价者完成全部试验后才给出候选准入结果。该结果只用于模型选型，不能自动批准任务译文。
+翻译评测包使用 1～5 分分别评价语义准确度、中文自然度、字幕简洁度和可配音性，并记录漏译、增译、数字、专有名词、语气、术语和长度问题。每条试验包含源语音及 A/B 中文音频，日语同时提供假名；音频统一为 24kHz 单声道、-20 LUFS。公开包只包含随机化后的 A/B，候选名称只保存在评测目录外层的 `private_key.json`；至少三名评价者完成全部试验后才给出候选准入结果。该结果只用于模型选型，不能自动批准任务译文。
+
+公开的合成语音翻译评测页面：<https://little-hao.github.io/LinguaDub/translation-evaluation/>。页面不上传数据；完成后会在浏览器本地下载 TSV，请将评分表单独交回项目维护者。源语音由 Samantha/Kyoko 合成，中文 A/B 均由 Tingting 合成，只用于比较翻译听感和时长，不代表真人录音或跨语言音色克隆质量。
 
 导出的审校 TSV 包含 `speaker` 列。应在转写审校阶段将各句标记为 `spk-01`、`spk-02` 等，再为每个标识调用一次 `select-voice --speaker <speaker>`。翻译审校不允许改变已批准的说话人，避免翻译文本意外切换音色路由。旧版不含 `speaker` 列的 TSV 仍可导入，并保留原有说话人。
 

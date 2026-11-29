@@ -278,7 +278,15 @@ def translation_eval_create(
     seed: Annotated[int | None, typer.Option(help="可选的可复现随机种子")] = None,
 ) -> None:
     """创建离线匿名 A/B 翻译评测包和独立私钥。"""
-    for path in create_translation_evaluation(spec, output, seed=seed):
+    settings = Settings.from_env()
+    if not settings.ffmpeg:
+        raise RuntimeError("ffmpeg is required for translation evaluation audio")
+    for path in create_translation_evaluation(
+        spec,
+        output,
+        seed=seed,
+        ffmpeg=settings.ffmpeg,
+    ):
         typer.echo(path)
 
 
