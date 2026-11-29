@@ -13,7 +13,7 @@ LinguaDub v0.1 初版 Demo 已完成，适合在另一台 Apple Silicon Mac 上�
 - 按句段说话人路由授权参考音，分说话人串行分批与独立回退；
 - 软字幕、硬字幕、响度、真峰值、时长和五点抽帧 QC；
 - 任务取消、恢复、分块检查点、磁盘与内存保护；
-- 88 项测试和 Ruff 静态检查。
+- 94 项测试和 Ruff 静态检查。
 
 未完成但不阻塞初版：
 
@@ -73,6 +73,8 @@ uv run linguadub transcribe <job-id>
 转写和翻译必须通过 `export-review` / `import-review` 明确确认。音色参考只能使用本人、明确授权、许可材料或合成材料。不得把私人视频、音色、`jobs/`、`local-data/`、评分私钥或模型上传到 GitHub。
 
 自动翻译适配器默认关闭。`translate --backend local-openai` 只允许显式配置的本机回环 OpenAI-compatible 服务，生成的是草稿，不会越过人工翻译批准门。模拟服务测试只证明接口和安全边界可用；在指定本地模型完成真实英/日到中文评测前，不得宣称翻译质量或 M1 性能已验证。
+
+翻译候选正式比较使用 `translation-eval-create` 创建匿名离线包，再用 `translation-eval-score` 汇总至少三名评价者。日语材料必须包含假名；公开包不得在 `material_note` 泄露候选名称。评分结论只用于模型选型，不替代逐任务人工译文批准。
 
 多说话人任务应在转写审校 TSV 中填写 `speaker`。标识限 1～64 个字符，只允许字母、数字、点、下划线和连字符；翻译审校中不得改变已批准的标识。
 

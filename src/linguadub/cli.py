@@ -29,6 +29,11 @@ from linguadub.stages.probe import probe as probe_stage
 from linguadub.stages.transcribe import transcribe as transcribe_stage
 from linguadub.synthesize import synthesize as synthesize_job
 from linguadub.translation import translate as translate_job
+from linguadub.translation_evaluation import (
+    create_translation_evaluation,
+    score_translation_evaluation,
+    write_translation_evaluation_report,
+)
 from linguadub.voice_evaluation import (
     create_voice_evaluation,
     score_voice_evaluation,
@@ -262,6 +267,39 @@ def voice_eval_score(
     typer.echo(json.dumps(report, ensure_ascii=False, indent=2))
     typer.echo(path)
     typer.echo(path.with_suffix(".md"))
+
+
+@app.command("translation-eval-create")
+def translation_eval_create(
+    spec: Annotated[
+        Path, typer.Argument(exists=True, file_okay=True, dir_okay=False, resolve_path=True)
+    ],
+    output: Annotated[Path, typer.Argument(resolve_path=True)],
+    seed: Annotated[int | None, typer.Option(help="可选的可复现随机种子")] = None,
+) -> None:
+    """创建离线匿名 A/B 翻译评测包和独立私钥。"""
+    for path in create_translation_evaluation(spec, output, seed=seed):
+        typer.echo(path)
+
+
+@app.command("translation-eval-score")
+def translation_eval_score(
+    evaluation_dir: Annotated[Path, typer.Argument(exists=True, file_okay=False, resolve_path=True)],
+    scorecards: Annotated[
+        list[Path], typer.Option("--scorecard", exists=True, file_okay=True, dir_okay=False)
+    ],
+    minimum_evaluators: Annotated[int, typer.Option(min=1)] = 3,
+) -> None:
+    """导入翻译评分表，解盲并按语言汇总候选准入结果。"""
+    result = score_translation_evaluation(
+        evaluation_dir,
+        scorecards,
+        minimum_evaluators=minimum_evaluators,
+    )
+    paths = write_translation_evaluation_report(evaluation_dir, result)
+    typer.echo(json.dumps(result, ensure_ascii=False, indent=2))
+    for path in paths:
+        typer.echo(path)
 
 
 @app.command()
