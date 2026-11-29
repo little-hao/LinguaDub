@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from time import sleep
 from urllib.error import HTTPError, URLError
@@ -79,6 +80,7 @@ def _request_local_translation(
             "id": segment.id,
             "text": segment.source_text_approved or segment.source_text_raw,
             "duration_ms": segment.end_ms - segment.start_ms,
+            "max_zh_chars": _character_budget(segment, settings),
         }
         for segment in segments
     ]
@@ -101,7 +103,8 @@ def _request_local_translation(
                 "role": "system",
                 "content": (
                     "你是字幕翻译器。把英语或日语逐条翻译为简体中文，保留专有名词、数字和语气，"
-                    "并尽量适合原时长配音。只返回 JSON："
+                    "使用自然、简洁、适合口头配音的中文，避免翻译腔。max_zh_chars 是建议上限，"
+                    "不得为了缩短而删除重要信息。只返回 JSON："
                     '{"translations":[{"id":"原ID","text":"中文"}]}。'
                 ),
             },
@@ -149,6 +152,133 @@ def _request_local_translation(
     ) from last_error
 
 
+def _character_budget(segment: Segment, settings: Settings) -> int:
+    duration_seconds = (segment.end_ms - segment.start_ms) / 1000
+    return max(6, round(duration_seconds * settings.translation_chars_per_second))
+
+
+def _visible_character_count(text: str) -> int:
+    return sum(character.isalnum() for character in text)
+
+
+def _has_accidental_function_word_repeat(text: str) -> bool:
+    return bool(re.search(r"(请|的|在|是|要|将|会|已|和|与|让)\1", text))
+
+
+def _select_refinement(
+    segment: Segment,
+    initial: str,
+    refined: str,
+    settings: Settings,
+) -> str:
+    if initial.strip() == refined.strip():
+        return initial
+    terminal_punctuation = "。！？!?.,，；;：:"
+    if initial.strip().rstrip(terminal_punctuation) == refined.strip().rstrip(
+        terminal_punctuation
+    ):
+        return initial
+    protected_tokens = re.findall(r"[A-Za-z]+|\d+(?:\.\d+)?", initial)
+    if any(token not in refined for token in protected_tokens):
+        return initial
+    if _has_accidental_function_word_repeat(initial) and not _has_accidental_function_word_repeat(
+        refined
+    ):
+        return refined
+    budget = _character_budget(segment, settings)
+    initial_count = _visible_character_count(initial)
+    refined_count = _visible_character_count(refined)
+    if initial_count > budget and budget * 0.7 <= refined_count < initial_count:
+        return refined
+    return initial
+
+
+def _request_local_refinement(
+    segments: list[Segment],
+    initial: dict[str, str],
+    settings: Settings,
+    orchestrator: Orchestrator,
+    job: Job,
+) -> dict[str, str]:
+    if not settings.translation_base_url or not settings.translation_model:
+        raise RuntimeError("local translation refinement requires a configured local model")
+    endpoint = _completion_url(settings.translation_base_url)
+    items = [
+        {
+            "id": segment.id,
+            "source_text": segment.source_text_approved or segment.source_text_raw,
+            "initial_zh": initial[segment.id],
+            "duration_ms": segment.end_ms - segment.start_ms,
+            "max_zh_chars": _character_budget(segment, settings),
+        }
+        for segment in segments
+    ]
+    user_content = json.dumps(
+        {
+            "source_language": job.source_language,
+            "target_language": "zh-CN",
+            "items": items,
+        },
+        ensure_ascii=False,
+    )
+    if settings.translation_disable_thinking:
+        user_content += "\n/no_think"
+    body = {
+        "model": settings.translation_model,
+        "temperature": 0,
+        "response_format": {"type": "json_object"},
+        "messages": [
+            {
+                "role": "system",
+                "content": (
+                    "你是中文字幕编辑。逐条检查 initial_zh，在不改变原意、数字、专有名词和语气的前提下，"
+                    "改成自然口语，逐项检查中文量词和搭配，删除意外相邻重复词，但不要为了缩短而遗漏主语、"
+                    "否定、时间或动作。保留自然中文标点，标点不计入 max_zh_chars。若首稿已经合适则原样返回。"
+                    "只返回 JSON："
+                    '{"translations":[{"id":"原ID","text":"修改后的中文"}]}。'
+                ),
+            },
+            {"role": "user", "content": user_content},
+        ],
+    }
+    data = json.dumps(body, ensure_ascii=False).encode("utf-8")
+    last_error: Exception | None = None
+    for attempt in range(1, settings.translation_max_attempts + 1):
+        orchestrator.check_cancelled(job)
+        request = Request(
+            endpoint,
+            data=data,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urlopen(request, timeout=settings.translation_timeout_seconds) as response:
+                response_payload = json.loads(response.read().decode("utf-8"))
+            content = response_payload["choices"][0]["message"]["content"]
+            if not isinstance(content, str):
+                raise TypeError("local refinement response content must be text")
+            return _parse_translations(content, {segment.id for segment in segments})
+        except HTTPError as exc:
+            last_error = exc
+            if exc.code not in {408, 429} and exc.code < 500:
+                break
+        except (
+            URLError,
+            TimeoutError,
+            json.JSONDecodeError,
+            KeyError,
+            IndexError,
+            RuntimeError,
+            TypeError,
+        ) as exc:
+            last_error = exc
+        if attempt < settings.translation_max_attempts:
+            sleep(min(attempt, 2))
+    raise RuntimeError(
+        f"local refinement failed after {settings.translation_max_attempts} attempt(s): {last_error}"
+    ) from last_error
+
+
 def translate(
     job: Job,
     repository: JobRepository,
@@ -164,11 +294,35 @@ def translate(
         raise RuntimeError("approve transcript before translation")
     segments = load_segments(source)
     with orchestrator.stage(job, "translate", JobStatus.TRANSLATION_REVIEW) as record:
-        translated = (
+        initial = (
             _request_local_translation(segments, settings, orchestrator, job)
             if backend == "local-openai"
             else {}
         )
+        translated = initial
+        if backend == "local-openai" and settings.translation_refine:
+            initial_segments = [
+                segment.model_copy(update={"zh_text_draft": initial[segment.id]})
+                for segment in segments
+            ]
+            initial_output = (
+                repository.job_dir(job.id) / "translation/translation.initial.jsonl"
+            )
+            write_jsonl(initial_output, initial_segments)
+            job.artifacts["translation_initial"] = str(initial_output)
+            record.outputs.append(str(initial_output))
+            refined = _request_local_refinement(
+                segments, initial, settings, orchestrator, job
+            )
+            translated = {
+                segment.id: _select_refinement(
+                    segment,
+                    initial[segment.id],
+                    refined[segment.id],
+                    settings,
+                )
+                for segment in segments
+            }
         for segment in segments:
             segment.zh_text_draft = translated.get(segment.id)
             segment.zh_text_approved = None
@@ -183,6 +337,17 @@ def translate(
                 "backend": backend,
                 "segment_count": len(segments),
                 "translated_count": len(translated),
+                "refinement_enabled": settings.translation_refine,
+                "refined_count": len(translated) if settings.translation_refine else 0,
+                "refined_changed_count": sum(
+                    translated.get(segment.id) != initial.get(segment.id)
+                    for segment in segments
+                ),
+                "chars_per_second": settings.translation_chars_per_second,
+                "character_budgets": {
+                    segment.id: _character_budget(segment, settings)
+                    for segment in segments
+                },
                 "human_approval_required": True,
                 "thinking_disabled": settings.translation_disable_thinking,
             }

@@ -21,6 +21,19 @@ def _positive_int(env_name: str, default: int) -> int:
     return value
 
 
+def _positive_float(env_name: str, default: float) -> float:
+    raw = os.environ.get(env_name)
+    if raw is None:
+        return default
+    try:
+        value = float(raw)
+    except ValueError as exc:
+        raise ValueError(f"{env_name} must be a number") from exc
+    if value <= 0:
+        raise ValueError(f"{env_name} must be greater than zero")
+    return value
+
+
 def _tool(env_name: str, executable: str) -> str | None:
     configured = os.environ.get(env_name)
     if configured:
@@ -75,6 +88,10 @@ class Settings:
     translation_disable_thinking: bool = _boolean(
         "LINGUADUB_TRANSLATION_DISABLE_THINKING"
     )
+    translation_refine: bool = _boolean("LINGUADUB_TRANSLATION_REFINE")
+    translation_chars_per_second: float = _positive_float(
+        "LINGUADUB_TRANSLATION_CHARS_PER_SECOND", 4.2
+    )
     asr_chunk_seconds: int = _positive_int("LINGUADUB_ASR_CHUNK_SECONDS", 300)
     asr_chunk_overlap_seconds: int = _positive_int(
         "LINGUADUB_ASR_CHUNK_OVERLAP_SECONDS", 5
@@ -111,6 +128,10 @@ class Settings:
             ),
             translation_disable_thinking=_boolean(
                 "LINGUADUB_TRANSLATION_DISABLE_THINKING"
+            ),
+            translation_refine=_boolean("LINGUADUB_TRANSLATION_REFINE"),
+            translation_chars_per_second=_positive_float(
+                "LINGUADUB_TRANSLATION_CHARS_PER_SECOND", 4.2
             ),
             asr_chunk_seconds=_positive_int("LINGUADUB_ASR_CHUNK_SECONDS", 300),
             asr_chunk_overlap_seconds=_positive_int(

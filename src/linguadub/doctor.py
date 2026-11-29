@@ -85,6 +85,8 @@ def diagnose(settings: Settings) -> dict[str, Any]:
             "timeout_seconds": settings.translation_timeout_seconds,
             "max_attempts": settings.translation_max_attempts,
             "disable_thinking": settings.translation_disable_thinking,
+            "refine": settings.translation_refine,
+            "chars_per_second": settings.translation_chars_per_second,
             "loopback_safe": translation_url_safe,
             "human_approval_required": True,
         },

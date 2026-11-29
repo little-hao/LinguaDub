@@ -1,0 +1,91 @@
+{
+  "schema_version": 1,
+  "created_at": "2026-11-29T10:53:26.293298+00:00",
+  "authorization": "synthetic",
+  "material_note": "合成英语、日语源语音与同一中文系统音色生成的匿名双候选比较；只评价翻译听感，不评价真人或音色克隆相似度。",
+  "blind": true,
+  "trial_count": 1,
+  "languages": [
+    "ja"
+  ],
+  "rubric": {
+    "adequacy": {
+      "1": "主要意思错误或缺失，无法使用",
+      "2": "存在严重误译、漏译或增译",
+      "3": "主要意思可理解，但有明显语义问题",
+      "4": "语义基本准确，只有轻微偏差",
+      "5": "完整、准确地传达原文"
+    },
+    "naturalness": {
+      "1": "中文不通顺或难以理解",
+      "2": "多处明显生硬或语法错误",
+      "3": "可以理解，但有明显翻译腔",
+      "4": "整体自然，只有轻微生硬",
+      "5": "自然、流畅，接近人工成稿"
+    },
+    "concision": {
+      "1": "长度严重不适合作为字幕",
+      "2": "明显冗长或过度压缩",
+      "3": "基本可用，但需要明显精简或补充",
+      "4": "长度适合字幕，只有轻微调整",
+      "5": "简洁完整，适合直接作为字幕"
+    },
+    "dubbability": {
+      "1": "无法在原语境中自然配音",
+      "2": "语序或长度导致明显配音困难",
+      "3": "可配音，但需要明显改写",
+      "4": "基本适合配音，只有轻微调整",
+      "5": "表达自然且节奏适合直接配音"
+    }
+  },
+  "allowed_defect_tags": [
+    "addition",
+    "grammar",
+    "mistranslation",
+    "none",
+    "number",
+    "omission",
+    "other",
+    "proper_noun",
+    "terminology",
+    "tone",
+    "too_long",
+    "too_short"
+  ],
+  "audio_normalization": {
+    "enabled": true,
+    "sample_rate_hz": 24000,
+    "channels": 1,
+    "integrated_lufs": -20.0,
+    "true_peak_dbfs": -2.0
+  },
+  "trials": [
+    {
+      "id": "ja-005-refine",
+      "source_language": "ja",
+      "source_text": "翻訳が不自然なら、人の確認を依頼してください。",
+      "source_kana": "ほんやくがふしぜんなら、ひとのかくにんをいらいしてください。",
+      "source_audio": "audio/trial-001-source.wav",
+      "source_audio_sha256": "62a381ae2a629554ec92aa4299567307263d1f8704095004bb3803b187279518",
+      "source_duration_ms": 4028,
+      "candidates": [
+        {
+          "label": "A",
+          "text": "若翻译不自然，请人确认。",
+          "audio": "audio/trial-001-A.wav",
+          "sha256": "a3dd972db069dc1153c6d692e11fec2c3bd604bfc9a3edd4fff4ea338699c599",
+          "duration_ms": 2642,
+          "duration_ratio": 0.6559
+        },
+        {
+          "label": "B",
+          "text": "若翻译不自然，请请人确认。",
+          "audio": "audio/trial-001-B.wav",
+          "sha256": "0275a07a35bbb3a495a0c5124a262e541ac8cc028a1ed6d66a8420bb7b4522db",
+          "duration_ms": 2978,
+          "duration_ratio": 0.7393
+        }
+      ]
+    }
+  ]
+}

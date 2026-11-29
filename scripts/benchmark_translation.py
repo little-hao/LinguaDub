@@ -115,15 +115,41 @@ def _translate_batch(
     language: str,
     cases: list[dict[str, Any]],
     timeout: int,
+    chars_per_second: float,
+    initial: dict[str, str] | None = None,
 ) -> tuple[dict[str, str], dict[str, Any], float]:
-    items = [
-        {"id": case["id"], "text": case["source_text"], "duration_ms": 3000}
-        for case in cases
-    ]
+    items = []
+    for case in cases:
+        duration_ms = int(case.get("duration_ms", 3000))
+        item = {
+            "id": case["id"],
+            "duration_ms": duration_ms,
+            "max_zh_chars": max(6, round(duration_ms / 1000 * chars_per_second)),
+        }
+        if initial is None:
+            item["text"] = case["source_text"]
+        else:
+            item["source_text"] = case["source_text"]
+            item["initial_zh"] = initial[case["id"]]
+        items.append(item)
     user_content = json.dumps(
         {"source_language": language, "target_language": "zh-CN", "items": items},
         ensure_ascii=False,
     )
+    system_content = (
+        "你是字幕翻译器。把英语或日语逐条翻译为简体中文，保留专有名词、数字和语气，"
+        "使用自然、简洁、适合口头配音的中文，避免翻译腔。max_zh_chars 是建议上限，"
+        "不得为了缩短而删除重要信息。只返回 JSON："
+        '{"translations":[{"id":"原ID","text":"中文"}]}。'
+    )
+    if initial is not None:
+        system_content = (
+            "你是中文字幕编辑。逐条检查 initial_zh，在不改变原意、数字、专有名词和语气的前提下，"
+            "改成自然口语，逐项检查中文量词和搭配，删除意外相邻重复词，但不要为了缩短而遗漏主语、"
+            "否定、时间或动作。保留自然中文标点，标点不计入 max_zh_chars。若首稿已经合适则原样返回。"
+            "只返回 JSON："
+            '{"translations":[{"id":"原ID","text":"修改后的中文"}]}。'
+        )
     body = {
         "model": model,
         "temperature": 0,
@@ -131,11 +157,7 @@ def _translate_batch(
         "messages": [
             {
                 "role": "system",
-                "content": (
-                    "你是字幕翻译器。把英语或日语逐条翻译为简体中文，保留专有名词、数字和语气，"
-                    "并尽量适合原时长配音。只返回 JSON："
-                    '{"translations":[{"id":"原ID","text":"中文"}]}。'
-                ),
+                "content": system_content,
             },
             {"role": "user", "content": f"{user_content}\n/no_think"},
         ],
@@ -171,6 +193,8 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--server-pid", type=int)
     parser.add_argument("--timeout", type=int, default=180)
+    parser.add_argument("--refine", action="store_true")
+    parser.add_argument("--chars-per-second", type=float, default=4.2)
     args = parser.parse_args()
 
     cases_payload = json.loads(args.cases.read_text(encoding="utf-8"))
@@ -188,17 +212,34 @@ def main() -> None:
             language_cases = [
                 case for case in all_cases if case["source_language"] == language
             ]
-            translated, usage, elapsed = _translate_batch(
+            initial, initial_usage, initial_elapsed = _translate_batch(
                 f"{args.base_url.rstrip('/')}/chat/completions",
                 args.model,
                 language,
                 language_cases,
                 args.timeout,
+                args.chars_per_second,
             )
+            translated = initial
+            refine_usage: dict[str, Any] = {}
+            refine_elapsed = 0.0
+            if args.refine:
+                translated, refine_usage, refine_elapsed = _translate_batch(
+                    f"{args.base_url.rstrip('/')}/chat/completions",
+                    args.model,
+                    language,
+                    language_cases,
+                    args.timeout,
+                    args.chars_per_second,
+                    initial=initial,
+                )
             batches[language] = {
                 "case_count": len(language_cases),
-                "elapsed_seconds": round(elapsed, 4),
-                "usage": usage,
+                "initial_elapsed_seconds": round(initial_elapsed, 4),
+                "initial_usage": initial_usage,
+                "refine_elapsed_seconds": round(refine_elapsed, 4),
+                "refine_usage": refine_usage,
+                "total_elapsed_seconds": round(initial_elapsed + refine_elapsed, 4),
             }
             for case in language_cases:
                 output = translated[case["id"]]
@@ -206,6 +247,7 @@ def main() -> None:
                 evaluated.append(
                     {
                         **case,
+                        "initial_zh": initial[case["id"]],
                         "output_zh": output,
                         "reference_cer": round(
                             _reference_cer(output, case["reference_zh"]), 4
@@ -248,6 +290,8 @@ def main() -> None:
         "model": args.model,
         "endpoint": args.base_url,
         "thinking_disabled": True,
+        "refinement_enabled": args.refine,
+        "chars_per_second": args.chars_per_second,
         "resource_before": before,
         "resource_after": after,
         "server_peak_rss_bytes": peak_rss,

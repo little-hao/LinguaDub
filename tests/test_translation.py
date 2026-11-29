@@ -2,6 +2,7 @@ import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import ClassVar
 
 import pytest
 
@@ -134,6 +135,70 @@ def test_manual_translation_creates_empty_review_draft(tmp_path: Path) -> None:
     assert all(segment.zh_text_draft is None for segment in segments)
     assert translated.stages["translate"].metrics["human_approval_required"] is True
     assert translated.stages["translate"].metrics["thinking_disabled"] is False
+
+
+class _RefinementHandler(BaseHTTPRequestHandler):
+    requests: ClassVar[list[dict]] = []
+
+    def do_POST(self):
+        length = int(self.headers["Content-Length"])
+        payload = json.loads(self.rfile.read(length))
+        type(self).requests.append(payload)
+        refined = len(type(self).requests) == 2
+        texts = ["今天天气很好。", "下一班列车三点半到达。"] if refined else [
+            "今日的天气是很好的。",
+            "下一辆列车将在三点半的时间到达。",
+        ]
+        content = json.dumps(
+            {
+                "translations": [
+                    {"id": "seg-0001", "text": texts[0]},
+                    {"id": "seg-0002", "text": texts[1]},
+                ]
+            },
+            ensure_ascii=False,
+        )
+        response = json.dumps({"choices": [{"message": {"content": content}}]}).encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(response)))
+        self.end_headers()
+        self.wfile.write(response)
+
+    def log_message(self, _format, *_args):
+        return
+
+
+def test_local_translation_preserves_initial_and_refines_draft(tmp_path: Path) -> None:
+    _RefinementHandler.requests = []
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _RefinementHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        settings, repository, job = _job(
+            tmp_path,
+            translation_base_url=f"http://127.0.0.1:{server.server_port}",
+            translation_model="local-test-model",
+            translation_refine=True,
+            translation_chars_per_second=4,
+        )
+        translated = translate(
+            job, repository, Orchestrator(repository), settings, backend="local-openai"
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    assert len(_RefinementHandler.requests) == 2
+    initial_items = json.loads(
+        _RefinementHandler.requests[0]["messages"][1]["content"]
+    )["items"]
+    assert [item["max_zh_chars"] for item in initial_items] == [6, 6]
+    initial = load_segments(Path(translated.artifacts["translation_initial"]))
+    draft = load_segments(Path(translated.artifacts["translation_draft"]))
+    assert initial[0].zh_text_draft == "今日的天气是很好的。"
+    assert draft[0].zh_text_draft == "今天天气很好。"
+    assert translated.stages["translate"].metrics["refined_count"] == 2
+    assert translated.stages["translate"].metrics["refined_changed_count"] == 2
 
 
 @pytest.mark.parametrize(

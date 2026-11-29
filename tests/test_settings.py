@@ -52,3 +52,20 @@ def test_translation_disable_thinking_rejects_unknown_value(
 
     with pytest.raises(ValueError, match="must be true or false"):
         Settings.from_env()
+
+
+def test_translation_chars_per_second_from_env(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("LINGUADUB_HOME", str(tmp_path))
+    monkeypatch.setenv("LINGUADUB_TRANSLATION_CHARS_PER_SECOND", "3.8")
+
+    assert Settings.from_env().translation_chars_per_second == 3.8
+
+
+def test_translation_chars_per_second_must_be_positive(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setenv("LINGUADUB_HOME", str(tmp_path))
+    monkeypatch.setenv("LINGUADUB_TRANSLATION_CHARS_PER_SECOND", "0")
+
+    with pytest.raises(ValueError, match="must be greater than zero"):
+        Settings.from_env()

@@ -6,6 +6,7 @@
       "id": "en-001",
       "source_language": "en",
       "source_text": "The meeting starts at 3:30 PM.",
+      "duration_ms": 2102,
       "reference_zh": "会议下午三点半开始。",
       "required_terms": ["三点半"]
     },
@@ -13,6 +14,7 @@
       "id": "en-002",
       "source_language": "en",
       "source_text": "Please keep the original audio on track one.",
+      "duration_ms": 2564,
       "reference_zh": "请将原始音频保留在第一条音轨上。",
       "required_terms": ["原始音频", "第一条音轨"]
     },
@@ -20,6 +22,7 @@
       "id": "en-003",
       "source_language": "en",
       "source_text": "LinguaDub processed 42 subtitle segments in 18.5 seconds.",
+      "duration_ms": 4614,
       "reference_zh": "LinguaDub 在18.5秒内处理了42个字幕片段。",
       "required_terms": ["LinguaDub", "42", "18.5"]
     },
@@ -27,6 +30,7 @@
       "id": "en-004",
       "source_language": "en",
       "source_text": "Wait, don't close the window yet!",
+      "duration_ms": 2104,
       "reference_zh": "等等，先别关窗口！",
       "required_terms": ["别关窗口"]
     },
@@ -34,6 +38,7 @@
       "id": "en-005",
       "source_language": "en",
       "source_text": "If the translation is unclear, pause and ask for a human review.",
+      "duration_ms": 3666,
       "reference_zh": "如果翻译不清楚，请暂停并请求人工审校。",
       "required_terms": ["暂停", "人工审校"]
     },
@@ -41,6 +46,7 @@
       "id": "en-006",
       "source_language": "en",
       "source_text": "Apple Silicon shares memory between the CPU and GPU.",
+      "duration_ms": 3631,
       "reference_zh": "Apple Silicon 在 CPU 和 GPU 之间共享内存。",
       "required_terms": ["Apple Silicon", "CPU", "GPU", "共享内存"]
     },
@@ -48,6 +54,7 @@
       "id": "ja-001",
       "source_language": "ja",
       "source_text": "今日はいい天気ですね。",
+      "duration_ms": 1876,
       "source_kana": "きょうはいいてんきですね。",
       "reference_zh": "今天天气真好啊。",
       "required_terms": ["今天天气"]
@@ -56,6 +63,7 @@
       "id": "ja-002",
       "source_language": "ja",
       "source_text": "次の電車は三時半に到着します。",
+      "duration_ms": 3068,
       "source_kana": "つぎのでんしゃはさんじはんにとうちゃくします。",
       "reference_zh": "下一班列车三点半到达。",
       "required_terms": ["列车", "三点半", "到达"]
@@ -64,6 +72,7 @@
       "id": "ja-003",
       "source_language": "ja",
       "source_text": "この映像には十二個の字幕があります。",
+      "duration_ms": 3072,
       "source_kana": "このえいぞうにはじゅうにこのじまくがあります。",
       "reference_zh": "这段视频有十二条字幕。",
       "required_terms": ["十二", "字幕"]
@@ -72,6 +81,7 @@
       "id": "ja-004",
       "source_language": "ja",
       "source_text": "まだウィンドウを閉じないでください。",
+      "duration_ms": 2214,
       "source_kana": "まだうぃんどうをとじないでください。",
       "reference_zh": "请先不要关闭窗口。",
       "required_terms": ["不要", "关闭窗口"]
@@ -80,6 +90,7 @@
       "id": "ja-005",
       "source_language": "ja",
       "source_text": "翻訳が不自然なら、人の確認を依頼してください。",
+      "duration_ms": 4028,
       "source_kana": "ほんやくがふしぜんなら、ひとのかくにんをいらいしてください。",
       "reference_zh": "如果翻译不自然，请请求人工确认。",
       "required_terms": ["翻译", "人工确认"]
@@ -88,6 +99,7 @@
       "id": "ja-006",
       "source_language": "ja",
       "source_text": "MacBook Airではモデルを一つずつ実行します。",
+      "duration_ms": 3861,
       "source_kana": "まっくぶっくえあではもでるをひとつずつじっこうします。",
       "reference_zh": "在 MacBook Air 上逐个运行模型。",
       "required_terms": ["MacBook Air", "逐个", "模型"]

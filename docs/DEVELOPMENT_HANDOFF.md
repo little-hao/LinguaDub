@@ -13,7 +13,7 @@ LinguaDub v0.1 初版 Demo 已完成，适合在另一台 Apple Silicon Mac 上�
 - 按句段说话人路由授权参考音，分说话人串行分批与独立回退；
 - 软字幕、硬字幕、响度、真峰值、时长和五点抽帧 QC；
 - 任务取消、恢复、分块检查点、磁盘与内存保护；
-- 95 项测试和 Ruff 静态检查。
+- 98 项测试和 Ruff 静态检查。
 
 未完成但不阻塞初版：
 
@@ -49,6 +49,8 @@ export LINGUADUB_QWEN_MODEL=mlx-community/Qwen3-TTS-12Hz-0.6B-Base-8bit
 export LINGUADUB_TRANSLATION_BASE_URL=http://127.0.0.1:1234
 export LINGUADUB_TRANSLATION_MODEL=/absolute/path/or/local-model-name
 export LINGUADUB_TRANSLATION_DISABLE_THINKING=true  # 仅用于支持 /no_think 的模型
+export LINGUADUB_TRANSLATION_REFINE=false
+export LINGUADUB_TRANSLATION_CHARS_PER_SECOND=4.2
 ```
 
 若模型已下载到自定义缓存，可在运行 Qwen 前设置：
@@ -75,6 +77,8 @@ uv run linguadub transcribe <job-id>
 自动翻译适配器默认关闭。`translate --backend local-openai` 只允许显式配置的本机回环 OpenAI-compatible 服务，生成的是草稿，不会越过人工翻译批准门。模拟服务测试只证明接口和安全边界可用；在指定本地模型完成真实英/日到中文评测前，不得宣称翻译质量或 M1 性能已验证。
 
 翻译候选正式比较使用 `translation-eval-create` 创建匿名离线包，再用 `translation-eval-score` 汇总至少三名评价者。规格必须为每条试验提供源语音和两条候选中文音频；日语材料必须包含假名。公开包不得包含 `private_key.json`，也不得在 `material_note` 泄露候选名称。评分结论只用于模型选型，不替代逐任务人工译文批准。
+
+二次翻译改写为实验能力，默认关闭。启用时首稿写入 `translation.initial.jsonl`，最终草稿经保守选择器择优，人工批准文件不受影响。12句PoC只有1处改写被采用，不能据此启用默认二次调用；详见 `benchmarks/TRANSLATION_REFINEMENT_POC.md`。
 
 公开合成语音评测包位于 `docs/translation-evaluation/`，GitHub Pages 地址为 <https://little-hao.github.io/LinguaDub/translation-evaluation/>。公开前必须扫描候选名称、私钥、本机路径和授权范围；更新页面时不得复制评测目录外层的解盲私钥。
 

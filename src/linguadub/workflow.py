@@ -28,6 +28,7 @@ ARTIFACT_STAGE = {
     "transcript_chunk_manifest": "transcribe",
     "transcript_approved": "transcribe",
     "translation_draft": "translate",
+    "translation_initial": "translate",
     "translation_approved": "translate",
     "voiced_segments": "synthesize",
     "aligned_audio": "align",
