@@ -4,7 +4,7 @@ LinguaDub 是面向 Apple Silicon 的本地视频转写、翻译和中文配音�
 
 ## v0.1 Demo 状态
 
-初版 Demo 已完成。英语和日语均已在 MacBook Air M1 8GB 上跑通转写、人工审校翻译、跨语言中文音色合成、CER 门控、时间轴对齐、字幕封装和 QC，最终任务状态为 `qc_passed`。当前 83 项自动化测试通过。
+初版 Demo 已完成。英语和日语均已在 MacBook Air M1 8GB 上跑通转写、人工审校翻译、跨语言中文音色合成、CER 门控、时间轴对齐、字幕封装和 QC，最终任务状态为 `qc_passed`。当前 88 项自动化测试通过。
 
 源码仓库只保存代码、测试和脱敏后的实测报告。视频、音频、模型、任务目录、评分私钥、数据库以及包含本机绝对路径的请求和日志均由 `.gitignore` 排除。换机开发步骤见 [`docs/DEVELOPMENT_HANDOFF.md`](docs/DEVELOPMENT_HANDOFF.md)。
 
@@ -80,6 +80,7 @@ export LINGUADUB_TRANSLATION_BASE_URL=http://127.0.0.1:1234
 export LINGUADUB_TRANSLATION_MODEL=/path/or/local-model-name
 export LINGUADUB_TRANSLATION_TIMEOUT_SECONDS=120
 export LINGUADUB_TRANSLATION_MAX_ATTEMPTS=2
+export LINGUADUB_TRANSLATION_DISABLE_THINKING=false
 export LINGUADUB_ASR_CHUNK_SECONDS=300
 export LINGUADUB_ASR_CHUNK_OVERLAP_SECONDS=5
 export LINGUADUB_MINIMUM_FREE_GIB=8
@@ -95,6 +96,10 @@ uv run linguadub resume <job-id> --translation-backend local-openai
 ```
 
 当前自动化测试使用本机模拟 HTTP 服务验证接口、失败重试、ID 完整性与人工批准门，不代表任何实际翻译模型的质量或 M1 性能结论。
+
+Qwen3 等默认启用思考模式的模型可显式设置 `LINGUADUB_TRANSLATION_DISABLE_THINKING=true`。适配器会在用户消息末尾添加其官方软开关 `/no_think`；其他模型应保持默认 `false`，避免把模型特定控制词混入翻译输入。
+
+`mlx-community/Qwen3-1.7B-4bit` 已在 M1 8GB 上完成 12 句英日到中文 PoC：英语 6 句耗时 7.26 秒，日语 6 句耗时 6.29 秒，服务生命周期最大 RSS 约 2.13GiB。译文整体可懂，但日语仍有量词和重复用词问题，因此只作为可选草稿模型，`manual` 继续为默认后端。详见 [`benchmarks/LOCAL_TRANSLATION_POC.md`](benchmarks/LOCAL_TRANSLATION_POC.md)。
 
 请求 `--backend qwen` 时，英语参考使用 ICL，日语参考使用 speaker embedding；两者均显式生成中文，并逐句经过中文回转写 CER 门控。不通过的句子会自动改用系统中文音色。
 

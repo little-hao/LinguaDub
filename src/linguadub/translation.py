@@ -82,6 +82,16 @@ def _request_local_translation(
         }
         for segment in segments
     ]
+    user_content = json.dumps(
+        {
+            "source_language": job.source_language,
+            "target_language": "zh-CN",
+            "items": items,
+        },
+        ensure_ascii=False,
+    )
+    if settings.translation_disable_thinking:
+        user_content += "\n/no_think"
     body = {
         "model": settings.translation_model,
         "temperature": 0,
@@ -97,14 +107,7 @@ def _request_local_translation(
             },
             {
                 "role": "user",
-                "content": json.dumps(
-                    {
-                        "source_language": job.source_language,
-                        "target_language": "zh-CN",
-                        "items": items,
-                    },
-                    ensure_ascii=False,
-                ),
+                "content": user_content,
             },
         ],
     }
@@ -181,6 +184,7 @@ def translate(
                 "segment_count": len(segments),
                 "translated_count": len(translated),
                 "human_approval_required": True,
+                "thinking_disabled": settings.translation_disable_thinking,
             }
         )
     return job

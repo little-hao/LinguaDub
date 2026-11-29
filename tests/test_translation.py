@@ -105,6 +105,7 @@ def test_local_translation_retries_and_creates_review_draft(tmp_path: Path) -> N
             translation_model="local-test-model",
             translation_timeout_seconds=2,
             translation_max_attempts=2,
+            translation_disable_thinking=True,
         )
         translated = translate(
             job, repository, Orchestrator(repository), settings, backend="local-openai"
@@ -115,6 +116,9 @@ def test_local_translation_retries_and_creates_review_draft(tmp_path: Path) -> N
 
     assert _TranslationHandler.attempts == 2
     assert _TranslationHandler.request_payload["model"] == "local-test-model"
+    assert _TranslationHandler.request_payload["messages"][1]["content"].endswith(
+        "/no_think"
+    )
     assert translated.status == JobStatus.TRANSLATION_REVIEW
     segments = load_segments(Path(translated.artifacts["translation_draft"]))
     assert [segment.zh_text_draft for segment in segments] == ["今天", "这是测试"]
@@ -129,6 +133,7 @@ def test_manual_translation_creates_empty_review_draft(tmp_path: Path) -> None:
     segments = load_segments(Path(translated.artifacts["translation_draft"]))
     assert all(segment.zh_text_draft is None for segment in segments)
     assert translated.stages["translate"].metrics["human_approval_required"] is True
+    assert translated.stages["translate"].metrics["thinking_disabled"] is False
 
 
 @pytest.mark.parametrize(

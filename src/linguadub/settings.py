@@ -28,6 +28,18 @@ def _tool(env_name: str, executable: str) -> str | None:
     return shutil.which(executable)
 
 
+def _boolean(env_name: str, default: bool = False) -> bool:
+    raw = os.environ.get(env_name)
+    if raw is None:
+        return default
+    normalized = raw.strip().lower()
+    if normalized in {"1", "true", "yes", "on"}:
+        return True
+    if normalized in {"0", "false", "no", "off"}:
+        return False
+    raise ValueError(f"{env_name} must be true or false")
+
+
 def _mlx_python(mlx_tts: str | None) -> str | None:
     configured = os.environ.get("LINGUADUB_MLX_PYTHON")
     if configured:
@@ -60,6 +72,9 @@ class Settings:
         "LINGUADUB_TRANSLATION_TIMEOUT_SECONDS", 120
     )
     translation_max_attempts: int = _positive_int("LINGUADUB_TRANSLATION_MAX_ATTEMPTS", 2)
+    translation_disable_thinking: bool = _boolean(
+        "LINGUADUB_TRANSLATION_DISABLE_THINKING"
+    )
     asr_chunk_seconds: int = _positive_int("LINGUADUB_ASR_CHUNK_SECONDS", 300)
     asr_chunk_overlap_seconds: int = _positive_int(
         "LINGUADUB_ASR_CHUNK_OVERLAP_SECONDS", 5
@@ -93,6 +108,9 @@ class Settings:
             ),
             translation_max_attempts=_positive_int(
                 "LINGUADUB_TRANSLATION_MAX_ATTEMPTS", 2
+            ),
+            translation_disable_thinking=_boolean(
+                "LINGUADUB_TRANSLATION_DISABLE_THINKING"
             ),
             asr_chunk_seconds=_positive_int("LINGUADUB_ASR_CHUNK_SECONDS", 300),
             asr_chunk_overlap_seconds=_positive_int(

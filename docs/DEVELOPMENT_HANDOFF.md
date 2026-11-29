@@ -13,12 +13,12 @@ LinguaDub v0.1 初版 Demo 已完成，适合在另一台 Apple Silicon Mac 上�
 - 按句段说话人路由授权参考音，分说话人串行分批与独立回退；
 - 软字幕、硬字幕、响度、真峰值、时长和五点抽帧 QC；
 - 任务取消、恢复、分块检查点、磁盘与内存保护；
-- 83 项测试和 Ruff 静态检查。
+- 88 项测试和 Ruff 静态检查。
 
 未完成但不阻塞初版：
 
 - 至少 3 名独立评价者的正式音色结论；
-- 非循环长对话验收、自动说话人分离和本地翻译模型实测。
+- 非循环长对话验收、自动说话人分离和真实授权字幕的扩大翻译评测。
 
 ## 新环境初始化
 
@@ -48,6 +48,7 @@ export LINGUADUB_MLX_TTS=/absolute/path/to/mlx_audio.tts.generate
 export LINGUADUB_QWEN_MODEL=mlx-community/Qwen3-TTS-12Hz-0.6B-Base-8bit
 export LINGUADUB_TRANSLATION_BASE_URL=http://127.0.0.1:1234
 export LINGUADUB_TRANSLATION_MODEL=/absolute/path/or/local-model-name
+export LINGUADUB_TRANSLATION_DISABLE_THINKING=true  # 仅用于支持 /no_think 的模型
 ```
 
 若模型已下载到自定义缓存，可在运行 Qwen 前设置：
@@ -95,5 +96,6 @@ uv run linguadub transcribe <job-id>
 1. 增加至少 3 名独立评价者，复核当前采样策略。
 2. 使用非循环长对话做语义、说话人标注、节奏和字幕验收。
 3. 优先对同一 JVS 说话人的多个 5～15 秒参考片段做 A/B，再决定是否下载更大日语语料。
-4. 选择适合 8GB M1 的本地翻译模型，记录英/日到中文质量、耗时、峰值内存和 swap，再决定正式默认模型。
-5. 自动翻译实测通过后，再评估本地 UI。
+4. 使用真实授权字幕扩大 `Qwen3-1.7B-4bit` 英/日到中文评测，并增加至少两名评价者；当前只定位为可选草稿后端。
+5. 保持 `manual` 默认，在扩大评测达到门槛后再决定是否更改默认模型。
+6. 再评估本地 UI。

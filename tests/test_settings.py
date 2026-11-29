@@ -1,6 +1,8 @@
 from pathlib import Path
 
-from linguadub.settings import _mlx_python
+import pytest
+
+from linguadub.settings import Settings, _mlx_python
 
 
 def test_mlx_python_preserves_configured_virtualenv_symlink(
@@ -30,3 +32,23 @@ def test_mlx_python_uses_sibling_of_tts_entrypoint(
     python.write_text("", encoding="utf-8")
 
     assert _mlx_python(str(tts)) == str(python)
+
+
+@pytest.mark.parametrize("value", ["1", "true", "YES", "on"])
+def test_translation_disable_thinking_accepts_true_values(
+    tmp_path: Path, monkeypatch, value: str
+) -> None:
+    monkeypatch.setenv("LINGUADUB_HOME", str(tmp_path))
+    monkeypatch.setenv("LINGUADUB_TRANSLATION_DISABLE_THINKING", value)
+
+    assert Settings.from_env().translation_disable_thinking is True
+
+
+def test_translation_disable_thinking_rejects_unknown_value(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setenv("LINGUADUB_HOME", str(tmp_path))
+    monkeypatch.setenv("LINGUADUB_TRANSLATION_DISABLE_THINKING", "maybe")
+
+    with pytest.raises(ValueError, match="must be true or false"):
+        Settings.from_env()
