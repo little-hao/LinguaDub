@@ -245,6 +245,9 @@ class LocalUIHandler(BaseHTTPRequestHandler):
             payload["cancellation"] = _cancellation_info(
                 job, self.server.ui_state.repository
             )
+            payload["synthesis_summary"] = _synthesis_summary(
+                job, self.server.ui_state.repository
+            )
             payload["suggested_next_step"] = _suggested_next_step(
                 job, self.server.ui_state.repository
             )
@@ -572,6 +575,61 @@ def _approved_speakers(job: Job, repository: JobRepository) -> list[str]:
         return []
 
 
+def _synthesis_summary(job: Job, repository: JobRepository) -> dict[str, Any]:
+    if "voiced_segments" not in job.artifacts:
+        return {"available": False}
+    try:
+        path = _registered_media_path(job, repository, "voiced_segments")
+        segments = load_segments(path)
+    except (OSError, ValueError, FileNotFoundError, PermissionError):
+        return {"available": False, "error": "配音句段清单无效或不可读"}
+    backend_counts: dict[str, int] = {}
+    fallback_reasons: set[str] = set()
+    cer_values: list[float] = []
+    qwen_passed = 0
+    fallback_count = 0
+    for segment in segments:
+        backend = segment.tts_backend or "unknown"
+        backend_counts[backend] = backend_counts.get(backend, 0) + 1
+        if backend == "qwen3_base_8bit" and not segment.tts_fallback_reason:
+            qwen_passed += 1
+        if segment.tts_fallback_reason:
+            fallback_count += 1
+            reason, separator, detail = segment.tts_fallback_reason.partition(":")
+            if (
+                reason == "missing_voice_reference"
+                and separator
+                and SPEAKER_PATTERN.fullmatch(detail)
+            ):
+                fallback_reasons.add(f"{reason}:{detail}")
+            elif reason == "qwen_cer" and separator:
+                try:
+                    fallback_reasons.add(f"{reason}:{float(detail):.4f}")
+                except ValueError:
+                    fallback_reasons.add(reason)
+            elif reason in {"missing_voice_reference", "qwen_error"}:
+                fallback_reasons.add(reason)
+            else:
+                fallback_reasons.add("unknown")
+        if segment.cer is not None:
+            cer_values.append(segment.cer)
+    cer = None
+    if cer_values:
+        cer = {
+            "mean": round(sum(cer_values) / len(cer_values), 4),
+            "maximum": round(max(cer_values), 4),
+        }
+    return {
+        "available": True,
+        "segment_count": len(segments),
+        "backend_counts": backend_counts,
+        "qwen_passed": qwen_passed,
+        "fallback_count": fallback_count,
+        "fallback_reasons": sorted(fallback_reasons),
+        "cer": cer,
+    }
+
+
 def _suggested_next_step(job: Job, repository: JobRepository) -> dict[str, Any]:
     cancellation = _cancellation_info(job, repository)
     if cancellation["requested"]:
@@ -637,6 +695,15 @@ def _suggested_next_step(job: Job, repository: JobRepository) -> dict[str, Any]:
         return {
             "code": "inspect_qc",
             "message": "QC 未通过，请下载报告并检查失败项。",
+        }
+    synthesis = _synthesis_summary(job, repository)
+    if synthesis.get("fallback_count", 0):
+        return {
+            "code": "inspect_tts_fallback",
+            "message": (
+                f"流程和 QC 已完成，但有 {synthesis['fallback_count']} 句回退到"
+                "系统音色，请检查配音结果和回退原因。"
+            ),
         }
     return {"code": "complete", "message": "流程已完成，可预览成品并查看 QC 报告。"}
 
@@ -772,7 +839,7 @@ function esc(v){{return String(v??'').replace(/[&<>"']/g,c=>({{'&':'&amp;','<':'
 function mediaUrl(id,key){{return `/api/jobs/${{id}}/media/${{encodeURIComponent(key)}}?token=${{encodeURIComponent(token)}}`;}}
 async function api(path,options={{}}){{options.headers={{...headers,...(options.headers||{{}})}};const response=await fetch(path,options);const data=await response.json();if(!response.ok)throw new Error(data.error||`HTTP ${{response.status}}`);return data;}}
 async function loadJobs(){{try{{const data=await api('/api/jobs');document.getElementById('jobs').innerHTML=`<div class="card"><h2>任务</h2><table><thead><tr><th>标题</th><th>状态</th><th>更新时间</th></tr></thead><tbody>${{data.jobs.map(job=>`<tr><td><a href="#" onclick="showJob('${{encodeURIComponent(job.id)}}');return false">${{esc(job.title)}}</a><br><small>${{esc(job.id)}}</small></td><td>${{esc(job.status)}}${{job.ui_action?` / ${{esc(job.ui_action.status)}}`:''}}</td><td>${{esc(job.updated_at)}}</td></tr>`).join('')}}</tbody></table></div>`;}}catch(error){{showError(error);}}}}
-async function showJob(id){{try{{const job=await api(`/api/jobs/${{id}}`);const stages=Object.entries(job.stages).map(([name,value])=>`<li>${{esc(name)}}：${{esc(value.status)}} ${{value.elapsed_seconds??''}}s</li>`).join('');const media=job.media.map(item=>{{const url=mediaUrl(id,item.key);if(item.previewable&&item.mime.startsWith('video/'))return `<div><strong>${{esc(item.key)}}</strong><video controls preload="metadata" src="${{url}}"></video></div>`;if(item.previewable&&item.mime.startsWith('audio/'))return `<div><strong>${{esc(item.key)}}</strong><audio controls preload="metadata" src="${{url}}"></audio></div>`;return `<p><a href="${{url}}">下载 ${{esc(item.key)}} · ${{esc(item.name)}}</a></p>`;}}).join('');const references=job.voice_references.map(ref=>{{if(!ref.valid)return `<div class="subcard error">${{esc(ref.speaker)}}：${{esc(ref.error)}}</div>`;const audio=ref.audio_key?`<audio controls preload="metadata" src="${{mediaUrl(id,ref.audio_key)}}"></audio>`:'<p class="error">参考音频未登记或已丢失</p>';return `<div class="subcard"><strong>${{esc(ref.speaker)}}</strong> · ${{esc(ref.authorization)}} · ${{(ref.duration_ms/1000).toFixed(1)}} 秒<p>${{esc(ref.ref_text)}}</p>${{audio}}</div>`;}}).join('');const defaultSpeaker=job.suggested_next_step.missing_speakers?.[0]||'spk-01';const cancellation=job.cancellation.requested?`<p class="notice">取消前状态：<strong>${{esc(job.cancellation.previous_status||'未知')}}</strong> <button onclick="uncancelJob('${{id}}')">清除取消标记</button><br><small>只恢复状态，不会自动继续执行。</small></p>`:'';document.getElementById('detail').innerHTML=`<div class="card"><h2>${{esc(job.title)}}</h2><p>状态：<strong>${{esc(job.status)}}</strong>；当前阶段：${{esc(job.active_stage||'—')}}</p><p class="notice"><strong>建议下一步：</strong>${{esc(job.suggested_next_step.message)}}</p>${{cancellation}}<p>源文件：${{esc(job.source.name)}}；语言：${{esc(job.source.language)}}；大小：${{(job.source.size_bytes/1048576).toFixed(1)}} MiB</p><p>任务目录：${{(job.job_size_bytes/1048576).toFixed(1)}} MiB；内存空闲：${{job.resources.memory_free_percent??'—'}}%；swap：${{job.resources.swap_used_bytes==null?'—':(job.resources.swap_used_bytes/1073741824).toFixed(2)+' GiB'}}</p><div class="row"><label>TTS <select id="tts"><option>system</option><option>qwen</option></select></label><label>翻译 <select id="translation"><option>manual</option><option>local-openai</option></select></label><label>音色 <input id="voice" value="Tingting"></label><label>语速 <input id="rate" type="number" min="80" max="300" value="160"></label><button onclick="resumeJob('${{id}}')">继续</button><button onclick="cancelJob('${{id}}')">取消</button></div><h3>人工审校</h3><div class="row"><button onclick="downloadReview('${{id}}','transcript')">下载转写 TSV</button><button onclick="downloadReview('${{id}}','translation')">下载翻译 TSV</button><label>导入阶段 <select id="review-stage"><option>transcript</option><option>translation</option></select></label><input id="review-file" type="file" accept=".tsv,text/tab-separated-values"><button onclick="importReview('${{id}}')">导入审校 TSV</button></div><h3>授权音色参考</h3>${{references||'<p>尚未配置。Qwen 需要每个说话人各一段授权参考音。</p>'}}<div class="row"><label>说话人 <input id="ref-speaker" value="${{esc(defaultSpeaker)}}" size="10"></label><label>开始 ms <input id="ref-start" type="number" min="0" value="0"></label><label>结束 ms <input id="ref-end" type="number" min="3000" value="5000"></label><label>授权 <select id="ref-authorization"><option value="self">本人</option><option value="explicit">明确授权</option><option value="licensed">许可材料</option><option value="synthetic">合成音色</option></select></label><label>逐字原文 <input id="ref-text" size="36" placeholder="必须与参考音一致"></label><button onclick="selectVoiceReference('${{id}}')">截取参考音</button></div><p class="muted">时长必须为 3–8 秒；只能使用本人、明确授权、许可或合成音色。</p><h3>媒体与产物</h3>${{media||'<p>暂无可用媒体</p>'}}<h3>阶段</h3><ul>${{stages||'<li>尚无阶段记录</li>'}}</ul><p>产物键：${{job.artifacts.map(esc).join('、')||'无'}}</p><p>界面动作：${{esc(job.ui_action?.name||'—')}} / ${{esc(job.ui_action?.status||'—')}}</p><p class="error">${{esc(job.ui_action?.error||'')}}</p></div>`;}}catch(error){{showError(error);}}}}
+async function showJob(id){{try{{const job=await api(`/api/jobs/${{id}}`);const stages=Object.entries(job.stages).map(([name,value])=>`<li>${{esc(name)}}：${{esc(value.status)}} ${{value.elapsed_seconds??''}}s</li>`).join('');const media=job.media.map(item=>{{const url=mediaUrl(id,item.key);if(item.previewable&&item.mime.startsWith('video/'))return `<div><strong>${{esc(item.key)}}</strong><video controls preload="metadata" src="${{url}}"></video></div>`;if(item.previewable&&item.mime.startsWith('audio/'))return `<div><strong>${{esc(item.key)}}</strong><audio controls preload="metadata" src="${{url}}"></audio></div>`;return `<p><a href="${{url}}">下载 ${{esc(item.key)}} · ${{esc(item.name)}}</a></p>`;}}).join('');const references=job.voice_references.map(ref=>{{if(!ref.valid)return `<div class="subcard error">${{esc(ref.speaker)}}：${{esc(ref.error)}}</div>`;const audio=ref.audio_key?`<audio controls preload="metadata" src="${{mediaUrl(id,ref.audio_key)}}"></audio>`:'<p class="error">参考音频未登记或已丢失</p>';return `<div class="subcard"><strong>${{esc(ref.speaker)}}</strong> · ${{esc(ref.authorization)}} · ${{(ref.duration_ms/1000).toFixed(1)}} 秒<p>${{esc(ref.ref_text)}}</p>${{audio}}</div>`;}}).join('');const synthesis=job.synthesis_summary.available?`<h3>配音结果</h3><div class="subcard"><p>句段：${{job.synthesis_summary.segment_count}}；Qwen 通过：${{job.synthesis_summary.qwen_passed}}；系统音色回退：${{job.synthesis_summary.fallback_count}}</p><p>后端：${{Object.entries(job.synthesis_summary.backend_counts).map(([name,count])=>`${{esc(name)}} × ${{count}}`).join('、')}}${{job.synthesis_summary.cer?`；CER 均值 ${{job.synthesis_summary.cer.mean.toFixed(4)}} / 最大 ${{job.synthesis_summary.cer.maximum.toFixed(4)}}`:''}}</p>${{job.synthesis_summary.fallback_count?`<p class="error">回退原因：${{job.synthesis_summary.fallback_reasons.map(esc).join('、')}}</p>`:''}}</div>`:job.synthesis_summary.error?`<p class="error">${{esc(job.synthesis_summary.error)}}</p>`:'';const defaultSpeaker=job.suggested_next_step.missing_speakers?.[0]||'spk-01';const cancellation=job.cancellation.requested?`<p class="notice">取消前状态：<strong>${{esc(job.cancellation.previous_status||'未知')}}</strong> <button onclick="uncancelJob('${{id}}')">清除取消标记</button><br><small>只恢复状态，不会自动继续执行。</small></p>`:'';document.getElementById('detail').innerHTML=`<div class="card"><h2>${{esc(job.title)}}</h2><p>状态：<strong>${{esc(job.status)}}</strong>；当前阶段：${{esc(job.active_stage||'—')}}</p><p class="notice"><strong>建议下一步：</strong>${{esc(job.suggested_next_step.message)}}</p>${{cancellation}}<p>源文件：${{esc(job.source.name)}}；语言：${{esc(job.source.language)}}；大小：${{(job.source.size_bytes/1048576).toFixed(1)}} MiB</p><p>任务目录：${{(job.job_size_bytes/1048576).toFixed(1)}} MiB；内存空闲：${{job.resources.memory_free_percent??'—'}}%；swap：${{job.resources.swap_used_bytes==null?'—':(job.resources.swap_used_bytes/1073741824).toFixed(2)+' GiB'}}</p><div class="row"><label>TTS <select id="tts"><option>system</option><option>qwen</option></select></label><label>翻译 <select id="translation"><option>manual</option><option>local-openai</option></select></label><label>音色 <input id="voice" value="Tingting"></label><label>语速 <input id="rate" type="number" min="80" max="300" value="160"></label><button onclick="resumeJob('${{id}}')">继续</button><button onclick="cancelJob('${{id}}')">取消</button></div>${{synthesis}}<h3>人工审校</h3><div class="row"><button onclick="downloadReview('${{id}}','transcript')">下载转写 TSV</button><button onclick="downloadReview('${{id}}','translation')">下载翻译 TSV</button><label>导入阶段 <select id="review-stage"><option>transcript</option><option>translation</option></select></label><input id="review-file" type="file" accept=".tsv,text/tab-separated-values"><button onclick="importReview('${{id}}')">导入审校 TSV</button></div><h3>授权音色参考</h3>${{references||'<p>尚未配置。Qwen 需要每个说话人各一段授权参考音。</p>'}}<div class="row"><label>说话人 <input id="ref-speaker" value="${{esc(defaultSpeaker)}}" size="10"></label><label>开始 ms <input id="ref-start" type="number" min="0" value="0"></label><label>结束 ms <input id="ref-end" type="number" min="3000" value="5000"></label><label>授权 <select id="ref-authorization"><option value="self">本人</option><option value="explicit">明确授权</option><option value="licensed">许可材料</option><option value="synthetic">合成音色</option></select></label><label>逐字原文 <input id="ref-text" size="36" placeholder="必须与参考音一致"></label><button onclick="selectVoiceReference('${{id}}')">截取参考音</button></div><p class="muted">时长必须为 3–8 秒；只能使用本人、明确授权、许可或合成音色。</p><h3>媒体与产物</h3>${{media||'<p>暂无可用媒体</p>'}}<h3>阶段</h3><ul>${{stages||'<li>尚无阶段记录</li>'}}</ul><p>产物键：${{job.artifacts.map(esc).join('、')||'无'}}</p><p>界面动作：${{esc(job.ui_action?.name||'—')}} / ${{esc(job.ui_action?.status||'—')}}</p><p class="error">${{esc(job.ui_action?.error||'')}}</p></div>`;}}catch(error){{showError(error);}}}}
 async function createJob(){{try{{const payload={{video_path:document.getElementById('new-video').value,language:document.getElementById('new-language').value,title:document.getElementById('new-title').value||null}};const result=await api('/api/jobs',{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify(payload)}});await loadJobs();await showJob(encodeURIComponent(result.job_id));}}catch(error){{showError(error);}}}}
 async function resumeJob(id){{try{{await api(`/api/jobs/${{id}}/resume`,{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify({{backend:document.getElementById('tts').value,translation_backend:document.getElementById('translation').value,voice:document.getElementById('voice').value,rate:Number(document.getElementById('rate').value)}})}});setTimeout(()=>showJob(id),500);}}catch(error){{showError(error);}}}}
 async function cancelJob(id){{try{{await api(`/api/jobs/${{id}}/cancel`,{{method:'POST',headers:{{'Content-Type':'application/json'}},body:'{{}}'}});await showJob(id);}}catch(error){{showError(error);}}}}

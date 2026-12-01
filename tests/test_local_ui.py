@@ -9,7 +9,7 @@ from urllib.request import Request, urlopen
 
 import pytest
 
-from linguadub.domain.job import Job, SourceFile
+from linguadub.domain.job import Job, JobStatus, SourceFile
 from linguadub.domain.segment import Segment
 from linguadub.domain.voice import VoiceReference
 from linguadub.files import write_jsonl
@@ -329,6 +329,104 @@ def test_ui_suggests_missing_speaker_voice_reference(tmp_path: Path) -> None:
         assert suggestion["code"] == "voice_reference"
         assert suggestion["missing_speakers"] == ["spk-b"]
         assert "spk-b" in suggestion["message"]
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
+def test_ui_reports_qwen_result_and_sanitized_system_fallback(tmp_path: Path) -> None:
+    server, thread, repository = _server(tmp_path)
+    job = repository.load("job-ui")
+    voiced = repository.job_dir(job.id) / "voice/voiced_segments.jsonl"
+    write_jsonl(
+        voiced,
+        [
+            Segment(
+                id="seg-0001",
+                start_ms=0,
+                end_ms=1000,
+                source_lang="en",
+                source_text_raw="One",
+                source_text_approved="One",
+                zh_text_approved="一",
+                tts_backend="qwen3_base_8bit",
+                cer=0.0,
+                status="voiced_qwen_qc_passed",
+            ),
+            Segment(
+                id="seg-0002",
+                start_ms=1000,
+                end_ms=2000,
+                source_lang="en",
+                source_text_raw="Two",
+                source_text_approved="Two",
+                zh_text_approved="二",
+                tts_backend="macos_say:Tingting:160wpm",
+                tts_fallback_reason="qwen_error:/Users/private/model.safetensors missing",
+                status="fallback_system_after_error",
+            ),
+            Segment(
+                id="seg-0003",
+                start_ms=2000,
+                end_ms=3000,
+                source_lang="en",
+                source_text_raw="Three",
+                source_text_approved="Three",
+                zh_text_approved="三",
+                tts_backend="macos_say:Tingting:160wpm",
+                tts_fallback_reason="missing_voice_reference:/Users/private",
+                status="fallback_system_missing_voice_reference",
+            ),
+        ],
+    )
+    voice_audio = repository.job_dir(job.id) / "voice/spk-01.wav"
+    voice_audio.write_bytes(b"voice")
+    voice_manifest = repository.job_dir(job.id) / "voice/spk-01.json"
+    voice_manifest.write_text(
+        VoiceReference(
+            speaker="spk-01",
+            audio_path=str(voice_audio),
+            ref_text="authorized sample",
+            source_start_ms=0,
+            source_end_ms=5000,
+            authorization="synthetic",
+        ).model_dump_json(),
+        encoding="utf-8",
+    )
+    for key in (
+        "probe",
+        "audio_asr_16k",
+        "transcript_segments",
+        "transcript_approved",
+        "translation_draft",
+        "translation_approved",
+        "aligned_audio",
+        "render_hardsub",
+        "qc_report",
+    ):
+        job.artifacts[key] = str(voiced)
+    job.artifacts["voiced_segments"] = str(voiced)
+    job.artifacts["voice_reference_spk-01"] = str(voice_manifest)
+    job.artifacts["voice_reference_audio_spk-01"] = str(voice_audio)
+    job.status = JobStatus.QC_PASSED
+    repository.save(job)
+    try:
+        _status, _headers, detail = _json_request(server, "/api/jobs/job-ui")
+        assert detail["synthesis_summary"] == {
+            "available": True,
+            "segment_count": 3,
+            "backend_counts": {
+                "qwen3_base_8bit": 1,
+                "macos_say:Tingting:160wpm": 2,
+            },
+            "qwen_passed": 1,
+            "fallback_count": 2,
+            "fallback_reasons": ["missing_voice_reference", "qwen_error"],
+            "cer": {"mean": 0.0, "maximum": 0.0},
+        }
+        assert detail["suggested_next_step"]["code"] == "inspect_tts_fallback"
+        assert "/Users/private" not in json.dumps(detail["synthesis_summary"])
     finally:
         server.shutdown()
         server.server_close()

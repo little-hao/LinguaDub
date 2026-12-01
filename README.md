@@ -4,7 +4,7 @@ LinguaDub 是面向 Apple Silicon 的本地视频转写、翻译和中文配音�
 
 ## v0.1 Demo 状态
 
-初版 Demo 已完成。英语和日语均已在 MacBook Air M1 8GB 上跑通转写、人工审校翻译、跨语言中文音色合成、CER 门控、时间轴对齐、字幕封装和 QC，最终任务状态为 `qc_passed`。当前 119 项自动化测试通过。
+初版 Demo 已完成。英语和日语均已在 MacBook Air M1 8GB 上跑通转写、人工审校翻译、跨语言中文音色合成、CER 门控、时间轴对齐、字幕封装和 QC，最终任务状态为 `qc_passed`。当前 120 项自动化测试通过。
 
 源码仓库只保存代码、测试和脱敏后的实测报告。视频、音频、模型、任务目录、评分私钥、数据库以及包含本机绝对路径的请求和日志均由 `.gitignore` 排除。换机开发步骤见 [`docs/DEVELOPMENT_HANDOFF.md`](docs/DEVELOPMENT_HANDOFF.md)。
 
@@ -30,7 +30,7 @@ LinguaDub 是面向 Apple Silicon 的本地视频转写、翻译和中文配音�
 - `resume`、`run --until`、`rerun --stage`、`clean --generated-only`
 - JSON/Markdown 统一任务报告
 - `status` 运行中阶段、分块进度、目录增长、内存、swap 和磁盘查询
-- `ui` 仅限本机访问的任务看板、串行继续/取消、授权音色参考、审校 TSV 导入导出和下一步提示
+- `ui` 仅限本机访问的任务看板、串行继续/取消、授权音色参考、审校 TSV 导入导出、配音后端/回退摘要和下一步提示
 - `voice-eval-create` / `voice-eval-score` 离线匿名 A/B 盲评、响度对齐和独立解盲
 - `translation-eval-create` / `translation-eval-score` 离线匿名翻译 A/B 评测、双语分项汇总和至少三人准入门
 - 盲评 v2 五分锚点、设备/置信度/伪影记录、逐句最低分和评价者一致性检查
@@ -74,7 +74,7 @@ uv run linguadub translation-eval-score translation-evaluation \
   --scorecard evaluator-1.tsv --scorecard evaluator-2.tsv --scorecard evaluator-3.tsv
 ```
 
-`linguadub ui` 默认只监听 `127.0.0.1:8765`，启动时生成随机会话令牌并自动打开浏览器。界面可通过本机绝对路径创建英/日语任务，不复制源视频；可以查看任务、资源、阶段和产物，串行继续或取消，单独清除取消标记，下载/导入审校 TSV，配置并试听授权音色参考，以及按产物获取建议下一步。媒体支持 HTTP Range，但只允许源文件和任务目录内登记产物，拒绝任意路径及目录穿越；音色详情不返回本机绝对路径。界面拒绝 `0.0.0.0`、局域网地址和外部 Origin；模型与媒体仍由现有本地工作流执行。无图形环境可使用 `uv run linguadub ui --no-open`。
+`linguadub ui` 默认只监听 `127.0.0.1:8765`，启动时生成随机会话令牌并自动打开浏览器。界面可通过本机绝对路径创建英/日语任务，不复制源视频；可以查看任务、资源、阶段和产物，串行继续或取消，单独清除取消标记，下载/导入审校 TSV，配置并试听授权音色参考，以及按产物获取建议下一步。配音完成后会列出实际后端、Qwen 通过数、系统音色回退数、CER 和脱敏后的回退原因，不能只凭 `qc_passed` 判断全部句段均由 Qwen 生成。媒体支持 HTTP Range，但只允许源文件和任务目录内登记产物，拒绝任意路径及目录穿越；音色详情不返回本机绝对路径。界面拒绝 `0.0.0.0`、局域网地址和外部 Origin；模型与媒体仍由现有本地工作流执行。无图形环境可使用 `uv run linguadub ui --no-open`。
 
 翻译评测包使用 1～5 分分别评价语义准确度、中文自然度、字幕简洁度和可配音性，并记录漏译、增译、数字、专有名词、语气、术语和长度问题。每条试验包含源语音及 A/B 中文音频，日语同时提供假名；音频统一为 24kHz 单声道、-20 LUFS。公开包只包含随机化后的 A/B，候选名称只保存在评测目录外层的 `private_key.json`；至少三名评价者完成全部试验后才给出候选准入结果。该结果只用于模型选型，不能自动批准任务译文。
 
@@ -133,6 +133,8 @@ uv run linguadub resume <job-id> --clear-cancel
 默认任务目录为项目内 `jobs/`。输入文件保持原位，只在任务清单中记录绝对路径和 SHA-256，不上传、不覆盖。
 
 ## 已验证基线
+
+本地 UI 已使用 VCTK 英语和 JVS 日语授权短样本完成真实端到端验收。最终 Qwen 运行分别为：英语 CER 0.0000、合成 14.26 秒、MLX 峰值 4.49GiB；日语 CER 0.0400、合成 16.40 秒、MLX 峰值 4.28GiB，两者均无系统音色回退并通过封装 QC。日语对齐倍率达到下限 0.75，仍需人工复核节奏；本轮未给出新的音色相似度或自然度主观分数。完整过程和缓存误配回退记录见 [`benchmarks/LOCAL_UI_AUTHORIZED_ACCEPTANCE.md`](benchmarks/LOCAL_UI_AUTHORIZED_ACCEPTANCE.md)。
 
 在 MacBook Air M1 8GB 上用 36.874 秒英语合成测试视频完成端到端回归：最终时长误差 7ms，响度 -16.0 LUFS，真峰值 -1.4 dBFS，自动 QC 通过。官方 VCTK 0.92 `p225` 授权参考音的三句中文 CER 为 0.3333、0.0667、0.0000；两句通过，一句逐句回退。
 
