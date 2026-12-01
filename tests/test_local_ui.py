@@ -2,6 +2,7 @@ import csv
 import io
 import json
 import threading
+import time
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -10,6 +11,7 @@ import pytest
 
 from linguadub.domain.job import Job, SourceFile
 from linguadub.domain.segment import Segment
+from linguadub.domain.voice import VoiceReference
 from linguadub.files import write_jsonl
 from linguadub.local_ui import _parse_byte_range, create_ui_server, validate_ui_host
 from linguadub.repository import JobRepository
@@ -17,11 +19,12 @@ from linguadub.review import load_segments
 from linguadub.settings import Settings
 
 
-def _server(tmp_path: Path):
+def _server(tmp_path: Path, *, ffmpeg: str | None = None):
     settings = Settings(
         project_root=tmp_path,
         jobs_root=tmp_path / "jobs",
         database_path=tmp_path / "jobs.sqlite3",
+        ffmpeg=ffmpeg,
         minimum_free_bytes=1,
     )
     repository = JobRepository(settings)
@@ -39,6 +42,15 @@ def _server(tmp_path: Path):
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     return server, thread, repository
+
+
+def _wait_for_action(server, job_id: str) -> dict:
+    for _ in range(100):
+        action = server.ui_state.action(job_id)
+        if action and action["status"] not in {"queued", "running"}:
+            return action
+        time.sleep(0.01)
+    raise AssertionError("UI action did not finish")
 
 
 def _url(server, path: str) -> str:
@@ -117,6 +129,206 @@ def test_ui_cancel_requires_post_token(tmp_path: Path) -> None:
         assert status == 200
         assert payload["status"] == "cancelled"
         assert repository.load("job-ui").status.value == "cancelled"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
+def test_ui_clears_cancel_without_resuming_job(tmp_path: Path) -> None:
+    server, thread, repository = _server(tmp_path)
+    try:
+        _status, _headers, cancelled = _json_request(
+            server, "/api/jobs/job-ui/cancel", method="POST", payload={}
+        )
+        assert cancelled["previous_status"] == "created"
+
+        _status, _headers, detail = _json_request(server, "/api/jobs/job-ui")
+        assert detail["cancellation"] == {
+            "requested": True,
+            "previous_status": "created",
+            "recoverable": True,
+        }
+        assert detail["suggested_next_step"]["code"] == "clear_cancel"
+
+        _status, _headers, restored = _json_request(
+            server, "/api/jobs/job-ui/uncancel", method="POST", payload={}
+        )
+        assert restored == {
+            "status": "cancellation_cleared",
+            "restored_status": "created",
+        }
+        assert repository.load("job-ui").status.value == "created"
+        assert server.ui_state.action("job-ui") is None
+        assert not (repository.job_dir("job-ui") / "CANCEL_REQUESTED").exists()
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
+def test_ui_rejects_invalid_voice_reference_options(tmp_path: Path) -> None:
+    server, thread, _repository = _server(tmp_path, ffmpeg="fake-ffmpeg")
+    try:
+        for payload in (
+            {
+                "speaker": "../speaker",
+                "start_ms": 0,
+                "end_ms": 5000,
+                "ref_text": "authorized sample",
+                "authorization": "self",
+            },
+            {
+                "speaker": "spk-01",
+                "start_ms": 0,
+                "end_ms": 5000,
+                "ref_text": "authorized sample",
+                "authorization": "unknown",
+            },
+            {
+                "speaker": "spk-01",
+                "start_ms": 0,
+                "end_ms": 2000,
+                "ref_text": "authorized sample",
+                "authorization": "self",
+            },
+        ):
+            with pytest.raises(HTTPError) as denied:
+                _json_request(
+                    server,
+                    "/api/jobs/job-ui/voice-reference",
+                    method="POST",
+                    payload=payload,
+                )
+            assert denied.value.code == 400
+        assert server.ui_state.action("job-ui") is None
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
+def test_ui_creates_and_previews_authorized_voice_reference(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    server, thread, repository = _server(tmp_path, ffmpeg="fake-ffmpeg")
+    job = repository.load("job-ui")
+    source_audio = repository.job_dir(job.id) / "audio/source_48k.wav"
+    source_audio.write_bytes(b"source-audio")
+    job.artifacts["audio_source_48k"] = str(source_audio)
+    repository.save(job)
+
+    def fake_run_process(command, **_kwargs):
+        Path(command[-1]).write_bytes(b"RIFFauthorized-voice")
+
+    monkeypatch.setattr("linguadub.voice_reference.run_process", fake_run_process)
+    try:
+        status, _headers, queued = _json_request(
+            server,
+            "/api/jobs/job-ui/voice-reference",
+            method="POST",
+            payload={
+                "speaker": "spk-ja",
+                "start_ms": 1000,
+                "end_ms": 6000,
+                "ref_text": "わたしの授权済みサンプルです。",
+                "authorization": "explicit",
+            },
+        )
+        assert status == 202
+        assert queued["status"] == "queued"
+        assert _wait_for_action(server, "job-ui")["status"] == "completed"
+
+        _status, _headers, detail = _json_request(server, "/api/jobs/job-ui")
+        reference = detail["voice_references"][0]
+        assert reference == {
+            "speaker": "spk-ja",
+            "valid": True,
+            "authorization": "explicit",
+            "ref_text": "わたしの授权済みサンプルです。",
+            "start_ms": 1000,
+            "end_ms": 6000,
+            "duration_ms": 5000,
+            "audio_key": "voice_reference_audio_spk-ja",
+        }
+        assert str(tmp_path) not in json.dumps(reference, ensure_ascii=False)
+        saved = repository.load("job-ui")
+        assert "voice_reference_spk-ja" in saved.artifacts
+        assert "voice_reference_audio_spk-ja" in saved.artifacts
+
+        with urlopen(
+            _url(
+                server,
+                "/api/jobs/job-ui/media/voice_reference_audio_spk-ja?token=test-token",
+            ),
+            timeout=5,
+        ) as response:
+            assert response.read() == b"RIFFauthorized-voice"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
+def test_ui_suggests_missing_speaker_voice_reference(tmp_path: Path) -> None:
+    server, thread, repository = _server(tmp_path)
+    job = repository.load("job-ui")
+    approved = repository.job_dir(job.id) / "translation/translation.approved.jsonl"
+    write_jsonl(
+        approved,
+        [
+            Segment(
+                id="seg-0001",
+                start_ms=0,
+                end_ms=1000,
+                source_lang="en",
+                source_text_raw="One",
+                speaker="spk-a",
+                zh_text_approved="一",
+            ),
+            Segment(
+                id="seg-0002",
+                start_ms=1000,
+                end_ms=2000,
+                source_lang="en",
+                source_text_raw="Two",
+                speaker="spk-b",
+                zh_text_approved="二",
+            ),
+        ],
+    )
+    voice_audio = repository.job_dir(job.id) / "voice/spk-a.wav"
+    voice_audio.write_bytes(b"voice-a")
+    voice_manifest = repository.job_dir(job.id) / "voice/spk-a.json"
+    voice_manifest.write_text(
+        VoiceReference(
+            speaker="spk-a",
+            audio_path=str(voice_audio),
+            ref_text="authorized sample",
+            source_start_ms=0,
+            source_end_ms=5000,
+            authorization="synthetic",
+        ).model_dump_json(),
+        encoding="utf-8",
+    )
+    for key in (
+        "probe",
+        "audio_asr_16k",
+        "transcript_segments",
+        "transcript_approved",
+        "translation_draft",
+        "translation_approved",
+    ):
+        job.artifacts[key] = str(approved)
+    job.artifacts["voice_reference_spk-a"] = str(voice_manifest)
+    job.artifacts["voice_reference_audio_spk-a"] = str(voice_audio)
+    repository.save(job)
+    try:
+        _status, _headers, detail = _json_request(server, "/api/jobs/job-ui")
+        suggestion = detail["suggested_next_step"]
+        assert suggestion["code"] == "voice_reference"
+        assert suggestion["missing_speakers"] == ["spk-b"]
+        assert "spk-b" in suggestion["message"]
     finally:
         server.shutdown()
         server.server_close()
